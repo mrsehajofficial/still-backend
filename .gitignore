@@ -1,0 +1,10 @@
+.env
+*.env
+.env.*
+data/
+blobs/
+*.log
+still-server
+/server
+*.pid
+.DS_Store

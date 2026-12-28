@@ -1,0 +1,7 @@
+.git
+.env
+*.env
+data/
+*.log
+*.exe
+still-server
