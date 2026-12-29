@@ -68,9 +68,31 @@ func main() {
 	}
 
 	var pushSender push.Sender
-	if cfg.FCMProjectID != "" {
-		pushSender = push.NewFCMSender(cfg.FCMProjectID, log)
+	var fcmCreds []byte
+	switch {
+	case cfg.FCMCredsJSON != "":
+		fcmCreds = []byte(cfg.FCMCredsJSON)
+	case cfg.FCMCredsFile != "":
+		raw, rErr := os.ReadFile(cfg.FCMCredsFile)
+		if rErr != nil {
+			log.Error("fcm_credentials_file_read_failed", "path", cfg.FCMCredsFile, "err", rErr)
+		} else {
+			fcmCreds = raw
+		}
+	}
+	if len(fcmCreds) > 0 {
+		fcm, fErr := push.NewFCMSender(cfg.FCMProjectID, fcmCreds, log, func(deadToken string) {
+			_, _ = pool.Exec(context.Background(), `UPDATE devices SET fcm_token = NULL WHERE fcm_token = $1`, deadToken)
+		})
+		if fErr != nil {
+			log.Error("fcm_init_failed_falling_back_to_noop", "err", fErr)
+			pushSender = push.NewNoopSender(log)
+		} else {
+			log.Info("fcm_push_enabled", "project_id", cfg.FCMProjectID)
+			pushSender = fcm
+		}
 	} else {
+		log.Info("fcm_push_disabled_no_credentials")
 		pushSender = push.NewNoopSender(log)
 	}
 

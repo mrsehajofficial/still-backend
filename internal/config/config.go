@@ -39,6 +39,7 @@ type Config struct {
 	TURNCredTTL      time.Duration
 	FCMProjectID     string
 	FCMCredsJSON     string
+	FCMCredsFile     string
 	AccessTokenTTL   time.Duration
 	RefreshTokenTTL  time.Duration
 }
@@ -68,6 +69,7 @@ func Load() (*Config, error) {
 		TURNCredTTL:      12 * time.Hour,
 		FCMProjectID:     os.Getenv("STILL_FCM_PROJECT_ID"),
 		FCMCredsJSON:     os.Getenv("STILL_FCM_CREDENTIALS_JSON"),
+		FCMCredsFile:     os.Getenv("STILL_FCM_CREDENTIALS_FILE"),
 		AccessTokenTTL:   15 * time.Minute,
 		RefreshTokenTTL:  30 * 24 * time.Hour,
 	}

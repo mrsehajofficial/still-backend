@@ -459,7 +459,7 @@ func (h *Hub) dispatch(ctx context.Context, c *client, frame *stillv1.ClientFram
 			kind = stillv1.MessageMutationEvent_KIND_REACTION_CLEAR
 		}
 		members, _ := h.msgs.MemberIDs(ctx, p.Reaction.ConversationId)
-		h.broadcastMembers(members, "", &stillv1.ServerFrame{
+		out := &stillv1.ServerFrame{
 			ServerTsMs: time.Now().UnixMilli(),
 			Payload: &stillv1.ServerFrame_Mutation{
 				Mutation: &stillv1.MessageMutationEvent{
@@ -471,7 +471,13 @@ func (h *Hub) dispatch(ctx context.Context, c *client, frame *stillv1.ClientFram
 					EmojiCipher:    p.Reaction.EmojiCipher,
 				},
 			},
-		})
+		}
+		for _, memberID := range members {
+			delivered := h.publishUserFrame(ctx, memberID, out)
+			if !delivered && memberID != c.userID && kind == stillv1.MessageMutationEvent_KIND_REACTION_UPSERT && h.push != nil {
+				h.sendOfflinePush(ctx, memberID, p.Reaction.ConversationId, p.Reaction.MessageId, "reaction")
+			}
+		}
 
 	case *stillv1.ClientFrame_PresenceSub:
 		for _, uid := range p.PresenceSub.UserIds {
