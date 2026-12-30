@@ -18,7 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestWebSocketPingPongAndPresence(t *testing.T) {
+func TestWebSocketPingPongHeaderAuthAndRevocation(t *testing.T) {
 	mr, err := miniredis.Run()
 	if err != nil {
 		t.Fatal(err)
@@ -48,8 +48,17 @@ func TestWebSocketPingPongAndPresence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "?token=" + tok
-	conn, _, err := websocket.Dial(t.Context(), wsURL, nil)
+	// SEC-10: query-parameter token MUST be rejected.
+	queryURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "?token=" + tok
+	if _, _, err := websocket.Dial(t.Context(), queryURL, nil); err == nil {
+		t.Fatal("expected query ?token= WebSocket auth to be rejected")
+	}
+
+	// Valid Bearer header auth succeeds.
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	conn, _, err := websocket.Dial(t.Context(), wsURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + tok}},
+	})
 	if err != nil {
 		t.Fatalf("ws dial failed: %v", err)
 	}
@@ -78,5 +87,11 @@ func TestWebSocketPingPongAndPresence(t *testing.T) {
 	}
 	if !hub.isUserOnline(t.Context(), "user-a") {
 		t.Fatal("expected user-a online in hub + redis")
+	}
+
+	// SEC-07: DisconnectDevice immediately drops active connection.
+	hub.DisconnectDevice("user-a", "dev-a")
+	if _, _, err := conn.Read(t.Context()); err == nil {
+		t.Fatal("expected connection to close after DisconnectDevice")
 	}
 }

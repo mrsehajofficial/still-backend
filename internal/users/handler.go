@@ -14,12 +14,22 @@ import (
 )
 
 type Handler struct {
-	pool    *pgxpool.Pool
-	limiter *ratelimit.Limiter
+	pool       *pgxpool.Pool
+	limiter    *ratelimit.Limiter
+	revoker    auth.SessionRevoker
+	blobPurger func(objectKey string)
 }
 
 func NewHandler(pool *pgxpool.Pool, limiter *ratelimit.Limiter) *Handler {
 	return &Handler{pool: pool, limiter: limiter}
+}
+
+func (h *Handler) SetRevoker(r auth.SessionRevoker) {
+	h.revoker = r
+}
+
+func (h *Handler) SetBlobPurger(fn func(objectKey string)) {
+	h.blobPurger = fn
 }
 
 type PublicProfile struct {
@@ -117,19 +127,160 @@ func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 	httputil.WriteJSON(w, http.StatusOK, u)
 }
 
+// DeleteMe permanently deletes the authenticated user after password re-authentication,
+// purges owned encrypted blobs, and disconnects all active sessions across nodes (SEC-05).
 func (h *Handler) DeleteMe(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.ClaimsFromContext(r.Context())
+	if h.limiter != nil {
+		ok, err := h.limiter.Allow(r.Context(), "delete_me", claims.Subject, 5, time.Hour)
+		if err != nil {
+			httputil.WriteError(w, http.StatusServiceUnavailable, "rate_limit_unavailable", "temporary server error")
+			return
+		}
+		if !ok {
+			httputil.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many deletion attempts")
+			return
+		}
+	}
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := httputil.DecodeJSON(w, r, 4<<10, &req); err != nil || strings.TrimSpace(req.Password) == "" {
+		httputil.WriteError(w, http.StatusBadRequest, "password_required", "current password is required to delete your account")
+		return
+	}
+	var pwHash string
+	if err := h.pool.QueryRow(r.Context(), `SELECT password_hash FROM users WHERE id = $1`, claims.Subject).Scan(&pwHash); err != nil {
+		httputil.WriteError(w, http.StatusNotFound, "not_found", "user not found")
+		return
+	}
+	if matched, err := auth.VerifyPassword(req.Password, pwHash); err != nil || !matched {
+		httputil.WriteError(w, http.StatusUnauthorized, "invalid_password", "password is incorrect")
+		return
+	}
+
+	// Collect owned attachment blob keys before cascading deletes remove DB rows.
+	var blobKeys []string
+	if rows, err := h.pool.Query(r.Context(), `SELECT object_key FROM attachments WHERE owner_id = $1`, claims.Subject); err == nil {
+		for rows.Next() {
+			var k string
+			if rows.Scan(&k) == nil {
+				blobKeys = append(blobKeys, k)
+			}
+		}
+		rows.Close()
+	}
+
 	if _, err := h.pool.Exec(r.Context(), `DELETE FROM users WHERE id = $1`, claims.Subject); err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "failed to delete account")
 		return
 	}
+	if h.blobPurger != nil {
+		for _, k := range blobKeys {
+			h.blobPurger(k)
+		}
+	}
+	if h.revoker != nil {
+		h.revoker.DisconnectUser(claims.Subject)
+	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+var validReportCategories = map[string]bool{
+	"spam": true, "harassment": true, "hate": true, "impersonation": true,
+	"csam": true, "malware": true, "other": true,
+}
+
+// CreateReport records a user-submitted safety/abuse report with optional voluntary context.
+// The server never scans or decrypts E2EE messages automatically.
+func (h *Handler) CreateReport(w http.ResponseWriter, r *http.Request) {
+	claims, _ := auth.ClaimsFromContext(r.Context())
+	if h.limiter != nil {
+		ok, err := h.limiter.Allow(r.Context(), "report", claims.Subject, 10, time.Hour)
+		if err != nil {
+			httputil.WriteError(w, http.StatusServiceUnavailable, "rate_limit_unavailable", "temporary server error")
+			return
+		}
+		if !ok {
+			httputil.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many reports submitted")
+			return
+		}
+	}
+	var req struct {
+		ReportedUserID   string `json:"reported_user_id"`
+		ConversationID   string `json:"conversation_id"`
+		MessageID        string `json:"message_id"`
+		Category         string `json:"category"`
+		Note             string `json:"note"`
+		VoluntaryContext string `json:"voluntary_context"`
+	}
+	if err := httputil.DecodeJSON(w, r, 16<<10, &req); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, "bad_json", "invalid report payload")
+		return
+	}
+	cat := strings.ToLower(strings.TrimSpace(req.Category))
+	if !validReportCategories[cat] {
+		httputil.WriteError(w, http.StatusBadRequest, "invalid_category", "unknown report category")
+		return
+	}
+	var reportedUser, convID, msgID *string
+	if strings.TrimSpace(req.ReportedUserID) != "" {
+		if _, err := uuid.Parse(req.ReportedUserID); err != nil {
+			httputil.WriteError(w, http.StatusBadRequest, "invalid_user", "invalid reported_user_id")
+			return
+		}
+		s := req.ReportedUserID
+		reportedUser = &s
+	}
+	if strings.TrimSpace(req.ConversationID) != "" {
+		if _, err := uuid.Parse(req.ConversationID); err != nil {
+			httputil.WriteError(w, http.StatusBadRequest, "invalid_conversation", "invalid conversation_id")
+			return
+		}
+		s := req.ConversationID
+		convID = &s
+	}
+	if strings.TrimSpace(req.MessageID) != "" {
+		if _, err := uuid.Parse(req.MessageID); err != nil {
+			httputil.WriteError(w, http.StatusBadRequest, "invalid_message", "invalid message_id")
+			return
+		}
+		s := req.MessageID
+		msgID = &s
+	}
+	if reportedUser == nil && convID == nil && msgID == nil {
+		httputil.WriteError(w, http.StatusBadRequest, "missing_target", "specify a user, conversation, or message to report")
+		return
+	}
+	note := strings.TrimSpace(req.Note)
+	if len(note) > 1000 {
+		note = note[:1000]
+	}
+	volCtx := strings.TrimSpace(req.VoluntaryContext)
+	if len(volCtx) > 2000 {
+		volCtx = volCtx[:2000]
+	}
+	var reportID string
+	if err := h.pool.QueryRow(r.Context(), `
+		INSERT INTO abuse_reports (reporter_id, reported_user_id, conversation_id, message_id, category, note, voluntary_context)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		RETURNING id
+	`, claims.Subject, reportedUser, convID, msgID, cat, note, volCtx).Scan(&reportID); err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "failed to save report")
+		return
+	}
+	httputil.WriteJSON(w, http.StatusCreated, map[string]any{"report_id": reportID, "status": "open"})
 }
 
 func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.ClaimsFromContext(r.Context())
 	if h.limiter != nil {
-		if ok, _ := h.limiter.Allow(r.Context(), "search", claims.Subject, 30, time.Minute); !ok {
+		ok, err := h.limiter.Allow(r.Context(), "search", claims.Subject, 30, time.Minute)
+		if err != nil {
+			httputil.WriteError(w, http.StatusServiceUnavailable, "rate_limit_unavailable", "temporary server error")
+			return
+		}
+		if !ok {
 			httputil.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many searches")
 			return
 		}
@@ -230,6 +381,17 @@ func (h *Handler) GetUserProfile(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) SendFriendRequest(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.ClaimsFromContext(r.Context())
+	if h.limiter != nil {
+		ok, err := h.limiter.Allow(r.Context(), "friend_req", claims.Subject, 20, time.Minute)
+		if err != nil {
+			httputil.WriteError(w, http.StatusServiceUnavailable, "rate_limit_unavailable", "temporary server error")
+			return
+		}
+		if !ok {
+			httputil.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many friend requests")
+			return
+		}
+	}
 	targetID := chi.URLParam(r, "userId")
 	if _, err := uuid.Parse(targetID); err != nil || targetID == claims.Subject {
 		httputil.WriteError(w, http.StatusBadRequest, "invalid_user", "invalid target user")

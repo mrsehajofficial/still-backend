@@ -10,10 +10,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"github.com/stillapp/still/backend/internal/auth"
+	"github.com/stillapp/still/backend/internal/billing"
 	"github.com/stillapp/still/backend/internal/config"
 	"github.com/stillapp/still/backend/internal/conversations"
 	"github.com/stillapp/still/backend/internal/httputil"
 	"github.com/stillapp/still/backend/internal/keys"
+	"github.com/stillapp/still/backend/internal/mailer"
 	"github.com/stillapp/still/backend/internal/media"
 	"github.com/stillapp/still/backend/internal/messages"
 	"github.com/stillapp/still/backend/internal/observability"
@@ -31,6 +33,7 @@ type Dependencies struct {
 	Media   *media.Handler
 	Limiter *ratelimit.Limiter
 	Metrics *observability.Metrics
+	Mailer  mailer.Sender
 }
 
 func NewRouter(d Dependencies) http.Handler {
@@ -60,13 +63,41 @@ func NewRouter(d Dependencies) http.Handler {
 		httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
 
+	// Public legal, privacy, support & Play Store external account deletion pages.
+	registerLegalRoutes(r)
+
+	validator := auth.NewPGSessionValidator(d.Pool)
+	if d.Hub != nil {
+		d.Hub.SetSessionValidator(validator)
+		d.Hub.SetLimiter(d.Limiter)
+	}
+	if d.Media != nil {
+		d.Media.SetLimiter(d.Limiter)
+	}
+
 	authH := auth.NewHandler(d.Pool, d.Cfg.JWTPrivateKey, d.Cfg.JWTPublicKey, d.Cfg.TOTPEncKey,
 		d.Cfg.AccessTokenTTL, d.Cfg.RefreshTokenTTL, d.Limiter, d.Metrics)
-	usersH := users.NewHandler(d.Pool, d.Limiter)
-	keysH := keys.NewHandler(d.Pool)
-	convH := conversations.NewHandler(d.Pool)
+	if d.Hub != nil {
+		authH.SetRevoker(d.Hub)
+	}
+	if d.Mailer != nil {
+		authH.SetMailer(d.Mailer, d.Cfg.PublicBaseURL)
+	}
 
-	// WebSocket endpoint authenticates via Authorization header (or query token fallback).
+	usersH := users.NewHandler(d.Pool, d.Limiter)
+	if d.Hub != nil {
+		usersH.SetRevoker(d.Hub)
+	}
+	if d.Media != nil {
+		usersH.SetBlobPurger(d.Media.RemoveLocalBlob)
+	}
+
+	keysH := keys.NewHandler(d.Pool, d.Limiter)
+	convH := conversations.NewHandler(d.Pool)
+	convH.SetLimiter(d.Limiter)
+	billingH := billing.NewHandler(d.Pool, d.Cfg.PlayPackageName, d.Cfg.PlayCredsFile != "")
+
+	// WebSocket endpoint authenticates via Authorization: Bearer header only (SEC-10).
 	r.Get("/v1/ws", d.Hub.HandleWS)
 
 	// Signed blob endpoints (self-authenticated by HMAC + expiration).
@@ -75,19 +106,26 @@ func NewRouter(d Dependencies) http.Handler {
 		r.Get("/v1/media/blob/{objectKey}", d.Media.GetBlobLocal)
 	}
 
+	// Google Play Real-time Developer Notifications webhook (ready for Pub/Sub push).
+	r.Post("/v1/billing/play/rtdn", billingH.HandlePlayRTDN)
+
 	r.Route("/v1/auth", func(ar chi.Router) {
 		ar.Post("/register", authH.Register)
 		ar.Post("/login", authH.Login)
 		ar.Post("/totp/verify", authH.VerifyTOTPChallenge)
 		ar.Post("/refresh", authH.Refresh)
+		ar.Post("/email/verify/confirm", authH.ConfirmEmailVerify)
+		ar.Post("/password/reset/request", authH.RequestPasswordReset)
+		ar.Post("/password/reset/confirm", authH.ConfirmPasswordReset)
 	})
 
 	r.Group(func(pr chi.Router) {
-		pr.Use(auth.Middleware(d.Cfg.JWTPublicKey))
+		pr.Use(auth.Middleware(d.Cfg.JWTPublicKey, validator))
 
 		pr.Post("/v1/auth/logout", authH.Logout)
 		pr.Post("/v1/auth/logout-all", authH.LogoutAll)
 		pr.Post("/v1/auth/password/change", authH.ChangePassword)
+		pr.Post("/v1/auth/email/verify/request", authH.RequestEmailVerify)
 		pr.Post("/v1/auth/totp/setup", authH.SetupTOTP)
 		pr.Post("/v1/auth/totp/enable", authH.EnableTOTP)
 		pr.Post("/v1/auth/totp/disable", authH.DisableTOTP)
@@ -99,6 +137,8 @@ func NewRouter(d Dependencies) http.Handler {
 		pr.Patch("/v1/me", usersH.UpdateMe)
 		pr.Delete("/v1/me", usersH.DeleteMe)
 
+		pr.Post("/v1/reports", usersH.CreateReport)
+
 		pr.Get("/v1/users/search", usersH.Search)
 		pr.Get("/v1/users/{userId}", usersH.GetUserProfile)
 		pr.Get("/v1/friends", usersH.ListFriends)
@@ -109,6 +149,7 @@ func NewRouter(d Dependencies) http.Handler {
 		pr.Delete("/v1/friends/{userId}/block", usersH.UnblockUser)
 
 		pr.Put("/v1/keys/bundle", keysH.UploadBundle)
+		pr.Get("/v1/keys/status", keysH.GetKeyStatus)
 		pr.Get("/v1/keys/{userId}", keysH.FetchUserBundles)
 
 		pr.Get("/v1/conversations", convH.List)
@@ -120,11 +161,15 @@ func NewRouter(d Dependencies) http.Handler {
 		pr.Delete("/v1/conversations/{id}/members/{userId}", convH.RemoveMember)
 		pr.Get("/v1/conversations/{id}/devices", convH.ListDevices)
 		pr.Get("/v1/conversations/{id}/messages", d.Msgs.HandleSyncREST)
+		pr.Get("/v1/conversations/{id}/reactions", d.Msgs.HandleReactionsBackfill)
 
 		pr.Post("/v1/media/upload", d.Media.CreateUpload)
 		pr.Get("/v1/media/{objectKey}/download", d.Media.GetDownloadURL)
 
 		pr.Get("/v1/calls/history", handleCallHistory(d.Pool))
+
+		pr.Get("/v1/billing/entitlements", billingH.GetEntitlements)
+		pr.Post("/v1/billing/play/verify", billingH.VerifyPlayPurchase)
 	})
 
 	return r
@@ -134,7 +179,9 @@ func handleCallHistory(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		claims, _ := auth.ClaimsFromContext(r.Context())
 		rows, err := pool.Query(r.Context(), `
-			SELECT id, conversation_id, caller_id, callee_id, media_kind, outcome, started_at, answered_at, ended_at
+			SELECT id, conversation_id,
+			       COALESCE(caller_id::text, ''), COALESCE(callee_id::text, ''),
+			       media_kind, outcome, started_at, answered_at, ended_at
 			FROM call_logs
 			WHERE caller_id = $1 OR callee_id = $1
 			ORDER BY started_at DESC LIMIT 50

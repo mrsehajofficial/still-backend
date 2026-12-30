@@ -1,0 +1,94 @@
+package cleanup
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Worker runs periodic retention hygiene (expired sessions, consumed prekeys, stale upload tickets, .part files, expired tokens).
+type Worker struct {
+	pool     *pgxpool.Pool
+	blobDir  string
+	interval time.Duration
+	log      *slog.Logger
+}
+
+func NewWorker(pool *pgxpool.Pool, blobDir string, interval time.Duration, log *slog.Logger) *Worker {
+	if interval <= 0 {
+		interval = time.Hour
+	}
+	return &Worker{pool: pool, blobDir: blobDir, interval: interval, log: log}
+}
+
+func (w *Worker) Start(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(w.interval)
+		defer ticker.Stop()
+		// Run shortly after startup, then hourly.
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(30 * time.Second):
+			w.RunOnce(ctx)
+		}
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				w.RunOnce(ctx)
+			}
+		}
+	}()
+}
+
+func (w *Worker) RunOnce(ctx context.Context) {
+	if w.pool != nil {
+		r1, _ := w.pool.Exec(ctx, `
+			DELETE FROM sessions
+			WHERE (revoked_at IS NOT NULL AND revoked_at < now() - interval '30 days')
+			   OR (expires_at < now() - interval '7 days')
+		`)
+		r2, _ := w.pool.Exec(ctx, `
+			DELETE FROM prekeys
+			WHERE consumed_at IS NOT NULL AND consumed_at < now() - interval '30 days'
+		`)
+		r3, _ := w.pool.Exec(ctx, `
+			DELETE FROM attachments
+			WHERE uploaded_at IS NULL AND created_at < now() - interval '24 hours'
+		`)
+		r4, _ := w.pool.Exec(ctx, `
+			DELETE FROM email_tokens
+			WHERE expires_at < now() OR (used_at IS NOT NULL AND used_at < now() - interval '7 days')
+		`)
+		if w.log != nil {
+			w.log.Info("cleanup_pass_complete",
+				"sessions_deleted", r1.RowsAffected(),
+				"prekeys_deleted", r2.RowsAffected(),
+				"stale_attachments_deleted", r3.RowsAffected(),
+				"email_tokens_deleted", r4.RowsAffected(),
+			)
+		}
+	}
+	if w.blobDir != "" {
+		entries, err := os.ReadDir(w.blobDir)
+		if err == nil {
+			cutoff := time.Now().Add(-24 * time.Hour)
+			for _, e := range entries {
+				if e.IsDir() || !strings.HasSuffix(e.Name(), ".part") {
+					continue
+				}
+				info, iErr := e.Info()
+				if iErr == nil && info.ModTime().Before(cutoff) {
+					_ = os.Remove(filepath.Join(w.blobDir, e.Name()))
+				}
+			}
+		}
+	}
+}

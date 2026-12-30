@@ -2,16 +2,20 @@ package auth
 
 import (
 	"context"
+	"crypto/ed25519"
 	"net/http"
 	"strings"
 	"time"
-
-	"crypto/ed25519"
 
 	"github.com/stillapp/still/backend/internal/httputil"
 )
 
 type ctxKey struct{}
+
+// SessionValidator verifies that the session and device tied to an access JWT are still active.
+type SessionValidator interface {
+	IsSessionActive(ctx context.Context, userID, deviceID, sessionID string) (bool, error)
+}
 
 func WithClaims(ctx context.Context, c Claims) context.Context {
 	return context.WithValue(ctx, ctxKey{}, c)
@@ -30,7 +34,11 @@ func ExtractBearerToken(r *http.Request) string {
 	return ""
 }
 
-func Middleware(pub ed25519.PublicKey) func(http.Handler) http.Handler {
+func Middleware(pub ed25519.PublicKey, validators ...SessionValidator) func(http.Handler) http.Handler {
+	var validator SessionValidator
+	if len(validators) > 0 {
+		validator = validators[0]
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token := ExtractBearerToken(r)
@@ -46,6 +54,17 @@ func Middleware(pub ed25519.PublicKey) func(http.Handler) http.Handler {
 				}
 				httputil.WriteError(w, http.StatusUnauthorized, code, err.Error())
 				return
+			}
+			if validator != nil {
+				active, vErr := validator.IsSessionActive(r.Context(), claims.Subject, claims.DeviceID, claims.SessionID)
+				if vErr != nil {
+					httputil.WriteError(w, http.StatusServiceUnavailable, "auth_unavailable", "unable to verify session")
+					return
+				}
+				if !active {
+					httputil.WriteError(w, http.StatusUnauthorized, "session_revoked", "session or device has been revoked")
+					return
+				}
 			}
 			next.ServeHTTP(w, r.WithContext(WithClaims(r.Context(), claims)))
 		})

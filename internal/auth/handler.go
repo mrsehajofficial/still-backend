@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stillapp/still/backend/internal/httputil"
+	"github.com/stillapp/still/backend/internal/mailer"
 	"github.com/stillapp/still/backend/internal/observability"
 	"github.com/stillapp/still/backend/internal/ratelimit"
 )
@@ -31,6 +32,13 @@ type Handler struct {
 	refreshTTL      time.Duration
 	limiter         *ratelimit.Limiter
 	metrics         *observability.Metrics
+	revoker         SessionRevoker
+	mailer          mailer.Sender
+	publicBaseURL   string
+}
+
+func (h *Handler) SetRevoker(r SessionRevoker) {
+	h.revoker = r
 }
 
 func NewHandler(
@@ -114,7 +122,7 @@ func (h *Handler) checkLimit(w http.ResponseWriter, r *http.Request, bucket, sub
 	}
 	ok, err := h.limiter.Allow(r.Context(), bucket, subject, limit, window)
 	if err != nil {
-		httputil.WriteError(w, http.StatusInternalServerError, "rate_limit_error", "temporary server error")
+		httputil.WriteError(w, http.StatusServiceUnavailable, "rate_limit_unavailable", "temporary server error")
 		return false
 	}
 	if !ok {
@@ -409,13 +417,21 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 
 	var sessID, userID, deviceID, familyID string
 	var expiresAt time.Time
-	var usedAt, revokedAt *time.Time
+	var usedAt, revokedAt, deviceRevokedAt *time.Time
 	err = tx.QueryRow(r.Context(), `
-		SELECT id, user_id, device_id, family_id, expires_at, used_at, revoked_at
-		FROM sessions WHERE refresh_hash = $1 FOR UPDATE
-	`, hash).Scan(&sessID, &userID, &deviceID, &familyID, &expiresAt, &usedAt, &revokedAt)
+		SELECT s.id, s.user_id, s.device_id, s.family_id, s.expires_at, s.used_at, s.revoked_at, d.revoked_at
+		FROM sessions s
+		JOIN devices d ON d.id = s.device_id
+		WHERE s.refresh_hash = $1 FOR UPDATE OF s
+	`, hash).Scan(&sessID, &userID, &deviceID, &familyID, &expiresAt, &usedAt, &revokedAt, &deviceRevokedAt)
 	if err != nil {
 		httputil.WriteError(w, http.StatusUnauthorized, "invalid_refresh", "invalid refresh token")
+		return
+	}
+	if deviceRevokedAt != nil {
+		_, _ = tx.Exec(r.Context(), `UPDATE sessions SET revoked_at = now() WHERE device_id = $1 AND revoked_at IS NULL`, deviceID)
+		_ = tx.Commit(r.Context())
+		httputil.WriteError(w, http.StatusUnauthorized, "device_revoked", "device has been revoked")
 		return
 	}
 	if usedAt != nil || revokedAt != nil {
@@ -486,6 +502,9 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	_, _ = h.pool.Exec(r.Context(), `
 		UPDATE devices SET revoked_at = now(), fcm_token = NULL WHERE id = $1 AND user_id = $2
 	`, claims.DeviceID, claims.Subject)
+	if h.revoker != nil {
+		h.revoker.DisconnectDevice(claims.Subject, claims.DeviceID)
+	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -497,6 +516,9 @@ func (h *Handler) LogoutAll(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = h.pool.Exec(r.Context(), `UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, claims.Subject)
 	_, _ = h.pool.Exec(r.Context(), `UPDATE devices SET revoked_at = now(), fcm_token = NULL WHERE user_id = $1 AND revoked_at IS NULL`, claims.Subject)
+	if h.revoker != nil {
+		h.revoker.DisconnectUser(claims.Subject)
+	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -554,6 +576,9 @@ func (h *Handler) RevokeSession(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = h.pool.Exec(r.Context(), `UPDATE sessions SET revoked_at = now() WHERE device_id = $1 AND user_id = $2`, targetID, claims.Subject)
 	_, _ = h.pool.Exec(r.Context(), `UPDATE devices SET revoked_at = now(), fcm_token = NULL WHERE id = $1 AND user_id = $2`, targetID, claims.Subject)
+	if h.revoker != nil {
+		h.revoker.DisconnectDevice(claims.Subject, targetID)
+	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -657,6 +682,9 @@ func (h *Handler) DisableTOTP(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing auth")
 		return
 	}
+	if !h.checkLimit(w, r, "totp_disable", claims.Subject, 5, time.Minute) {
+		return
+	}
 	var req struct {
 		Password string `json:"password"`
 		Code     string `json:"code"`
@@ -719,8 +747,12 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "failed to update password")
 		return
 	}
-	// Revoke all other device sessions for security.
+	// Revoke all other device sessions & push tokens immediately on password change.
 	_, _ = h.pool.Exec(r.Context(), `UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND device_id <> $2 AND revoked_at IS NULL`, claims.Subject, claims.DeviceID)
+	_, _ = h.pool.Exec(r.Context(), `UPDATE devices SET revoked_at = now(), fcm_token = NULL WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL`, claims.Subject, claims.DeviceID)
+	if h.revoker != nil {
+		h.revoker.DisconnectOtherDevices(claims.Subject, claims.DeviceID)
+	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

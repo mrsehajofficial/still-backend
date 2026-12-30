@@ -13,8 +13,10 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 	"github.com/stillapp/still/backend/internal/calls"
+	"github.com/stillapp/still/backend/internal/cleanup"
 	"github.com/stillapp/still/backend/internal/config"
 	"github.com/stillapp/still/backend/internal/db"
+	"github.com/stillapp/still/backend/internal/mailer"
 	"github.com/stillapp/still/backend/internal/media"
 	"github.com/stillapp/still/backend/internal/messages"
 	"github.com/stillapp/still/backend/internal/observability"
@@ -100,6 +102,20 @@ func main() {
 	hub.Start(ctx)
 	defer hub.Stop()
 
+	blobDir := ""
+	if cfg.StorageDriver == "local" {
+		blobDir = cfg.LocalBlobDir
+	}
+	cleanupWorker := cleanup.NewWorker(pool, blobDir, time.Hour, log)
+	cleanupWorker.Start(ctx)
+
+	mailSender := mailer.NewSMTPSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPass, cfg.SMTPFrom, log)
+	if mailSender.Enabled() {
+		log.Info("smtp_mailer_enabled", "host", cfg.SMTPHost)
+	} else {
+		log.Info("smtp_mailer_disabled_no_host")
+	}
+
 	router := server.NewRouter(server.Dependencies{
 		Cfg:     cfg,
 		Pool:    pool,
@@ -109,6 +125,7 @@ func main() {
 		Media:   mediaH,
 		Limiter: limiter,
 		Metrics: metrics,
+		Mailer:  mailSender,
 	})
 
 	apiSrv := &http.Server{

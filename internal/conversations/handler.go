@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stillapp/still/backend/internal/auth"
 	"github.com/stillapp/still/backend/internal/httputil"
+	"github.com/stillapp/still/backend/internal/ratelimit"
 )
 
 var ValidThemes = map[string]bool{
@@ -23,11 +24,32 @@ var ValidThemes = map[string]bool{
 }
 
 type Handler struct {
-	pool *pgxpool.Pool
+	pool    *pgxpool.Pool
+	limiter *ratelimit.Limiter
 }
 
 func NewHandler(pool *pgxpool.Pool) *Handler {
 	return &Handler{pool: pool}
+}
+
+func (h *Handler) SetLimiter(l *ratelimit.Limiter) {
+	h.limiter = l
+}
+
+func (h *Handler) checkLimit(w http.ResponseWriter, r *http.Request, bucket, subject string, limit int, window time.Duration) bool {
+	if h.limiter == nil {
+		return true
+	}
+	ok, err := h.limiter.Allow(r.Context(), bucket, subject, limit, window)
+	if err != nil {
+		httputil.WriteError(w, http.StatusServiceUnavailable, "rate_limit_unavailable", "temporary server error")
+		return false
+	}
+	if !ok {
+		httputil.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, slow down")
+		return false
+	}
+	return true
 }
 
 type MemberDTO struct {
@@ -63,6 +85,9 @@ func DMPairKey(a, b string) string {
 
 func (h *Handler) CreateDM(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.ClaimsFromContext(r.Context())
+	if !h.checkLimit(w, r, "create_dm", claims.Subject, 20, time.Minute) {
+		return
+	}
 	var req struct {
 		PeerUserID string `json:"peer_user_id"`
 	}
@@ -87,34 +112,35 @@ func (h *Handler) CreateDM(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pairKey := DMPairKey(claims.Subject, req.PeerUserID)
-	var convID string
-	err := h.pool.QueryRow(r.Context(), `SELECT id FROM conversations WHERE dm_pair_key = $1`, pairKey).Scan(&convID)
+	tx, err := h.pool.Begin(r.Context())
 	if err != nil {
-		tx, err := h.pool.Begin(r.Context())
-		if err != nil {
-			httputil.WriteError(w, http.StatusInternalServerError, "db_error", "db unavailable")
-			return
-		}
-		defer func() { _ = tx.Rollback(r.Context()) }()
-		err = tx.QueryRow(r.Context(), `
-			INSERT INTO conversations (kind, dm_pair_key, theme_id, created_by)
-			VALUES (1, $1, 'classic', $2)
-			ON CONFLICT (dm_pair_key) DO UPDATE SET updated_at = conversations.updated_at
-			RETURNING id
-		`, pairKey, claims.Subject).Scan(&convID)
-		if err != nil {
-			httputil.WriteError(w, http.StatusInternalServerError, "db_error", "failed to create DM")
-			return
-		}
-		_, _ = tx.Exec(r.Context(), `
-			INSERT INTO conversation_members (conversation_id, user_id, role)
-			VALUES ($1, $2, 1), ($1, $3, 1)
-			ON CONFLICT DO NOTHING
-		`, convID, claims.Subject, req.PeerUserID)
-		if err := tx.Commit(r.Context()); err != nil {
-			httputil.WriteError(w, http.StatusInternalServerError, "db_error", "commit failed")
-			return
-		}
+		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "db unavailable")
+		return
+	}
+	defer func() { _ = tx.Rollback(r.Context()) }()
+	var convID string
+	err = tx.QueryRow(r.Context(), `
+		INSERT INTO conversations (kind, dm_pair_key, theme_id, created_by)
+		VALUES (1, $1, 'classic', $2)
+		ON CONFLICT (dm_pair_key) DO UPDATE SET updated_at = conversations.updated_at
+		RETURNING id
+	`, pairKey, claims.Subject).Scan(&convID)
+	if err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "failed to create DM")
+		return
+	}
+	// Always ensure both members are present (fixes P1-5 where leaving/deleting a DM left a broken row).
+	if _, err := tx.Exec(r.Context(), `
+		INSERT INTO conversation_members (conversation_id, user_id, role)
+		VALUES ($1, $2, 1), ($1, $3, 1)
+		ON CONFLICT DO NOTHING
+	`, convID, claims.Subject, req.PeerUserID); err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "failed to restore DM membership")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "commit failed")
+		return
 	}
 
 	dto, err := h.loadConversation(r.Context(), convID, claims.Subject)
@@ -127,6 +153,9 @@ func (h *Handler) CreateDM(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) CreateGroup(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.ClaimsFromContext(r.Context())
+	if !h.checkLimit(w, r, "create_group", claims.Subject, 10, time.Minute) {
+		return
+	}
 	var req struct {
 		Title     string   `json:"title"`
 		MemberIDs []string `json:"member_ids"`

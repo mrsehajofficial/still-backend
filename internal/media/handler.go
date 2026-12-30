@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stillapp/still/backend/internal/auth"
 	"github.com/stillapp/still/backend/internal/httputil"
+	"github.com/stillapp/still/backend/internal/ratelimit"
 )
 
 type Handler struct {
@@ -28,6 +29,22 @@ type Handler struct {
 	publicBaseURL  string
 	signingKey     []byte
 	maxUploadBytes int64
+	limiter        *ratelimit.Limiter
+}
+
+func (h *Handler) SetLimiter(l *ratelimit.Limiter) {
+	h.limiter = l
+}
+
+// RemoveLocalBlob deletes a stored encrypted blob file safely if driver == "local".
+func (h *Handler) RemoveLocalBlob(objectKey string) {
+	if h.driver != "local" {
+		return
+	}
+	if err := validateObjectKey(objectKey); err != nil {
+		return
+	}
+	_ = os.Remove(filepath.Join(h.localDir, objectKey))
 }
 
 func NewHandler(pool *pgxpool.Pool, driver, localDir, publicBaseURL string, signingKey []byte, maxUploadBytes int64) (*Handler, error) {
@@ -64,6 +81,17 @@ func (h *Handler) verifySig(method, objectKey, expStr, sig string) bool {
 // CreateUpload issues a presigned upload URL for an encrypted attachment blob.
 func (h *Handler) CreateUpload(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.ClaimsFromContext(r.Context())
+	if h.limiter != nil {
+		ok, err := h.limiter.Allow(r.Context(), "media_upload", claims.Subject, 30, time.Minute)
+		if err != nil {
+			httputil.WriteError(w, http.StatusServiceUnavailable, "rate_limit_unavailable", "temporary server error")
+			return
+		}
+		if !ok {
+			httputil.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many uploads, slow down")
+			return
+		}
+	}
 	var req struct {
 		ConversationID string `json:"conversation_id"`
 		SizeBytes      int64  `json:"size_bytes"`
@@ -146,8 +174,17 @@ func (h *Handler) PutBlobLocal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var expectedSize int64
-	if err := h.pool.QueryRow(r.Context(), `SELECT size_bytes FROM attachments WHERE object_key = $1`, objectKey).Scan(&expectedSize); err != nil {
+	var uploadedAt *time.Time
+	if err := h.pool.QueryRow(r.Context(), `SELECT size_bytes, uploaded_at FROM attachments WHERE object_key = $1`, objectKey).Scan(&expectedSize, &uploadedAt); err != nil {
 		httputil.WriteError(w, http.StatusNotFound, "not_found", "attachment record missing")
+		return
+	}
+	if uploadedAt != nil {
+		httputil.WriteError(w, http.StatusConflict, "already_uploaded", "upload ticket already used")
+		return
+	}
+	if expectedSize <= 0 || expectedSize > h.maxUploadBytes {
+		httputil.WriteError(w, http.StatusBadRequest, "invalid_size", "invalid expected upload size")
 		return
 	}
 	target := filepath.Join(h.localDir, objectKey)
@@ -157,11 +194,11 @@ func (h *Handler) PutBlobLocal(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusInternalServerError, "io_error", "cannot write blob")
 		return
 	}
-	written, err := io.Copy(f, io.LimitReader(r.Body, h.maxUploadBytes+1))
+	written, err := io.Copy(f, io.LimitReader(r.Body, expectedSize+1))
 	_ = f.Close()
-	if err != nil || written <= 0 || written > h.maxUploadBytes {
+	if err != nil || written != expectedSize {
 		_ = os.Remove(tmp)
-		httputil.WriteError(w, http.StatusBadRequest, "upload_failed", "invalid encrypted payload size")
+		httputil.WriteError(w, http.StatusBadRequest, "upload_size_mismatch", "encrypted payload size does not match upload ticket")
 		return
 	}
 	if err := os.Rename(tmp, target); err != nil {
@@ -169,7 +206,15 @@ func (h *Handler) PutBlobLocal(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusInternalServerError, "io_error", "commit failed")
 		return
 	}
-	_, _ = h.pool.Exec(r.Context(), `UPDATE attachments SET size_bytes = $2, uploaded_at = now() WHERE object_key = $1`, objectKey, written)
+	tag, err := h.pool.Exec(r.Context(), `
+		UPDATE attachments SET uploaded_at = now()
+		WHERE object_key = $1 AND uploaded_at IS NULL
+	`, objectKey)
+	if err != nil || tag.RowsAffected() == 0 {
+		_ = os.Remove(target)
+		httputil.WriteError(w, http.StatusConflict, "already_uploaded", "upload ticket already committed")
+		return
+	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "size_bytes": written})
 }
 
@@ -192,7 +237,7 @@ func (h *Handler) GetBlobLocal(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+	w.Header().Set("Cache-Control", "private, max-age=300")
 	http.ServeContent(w, r, objectKey, time.Time{}, f)
 }
 

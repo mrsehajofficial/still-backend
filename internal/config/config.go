@@ -40,6 +40,13 @@ type Config struct {
 	FCMProjectID     string
 	FCMCredsJSON     string
 	FCMCredsFile     string
+	SMTPHost         string
+	SMTPPort         string
+	SMTPUser         string
+	SMTPPass         string
+	SMTPFrom         string
+	PlayPackageName  string
+	PlayCredsFile    string
 	AccessTokenTTL   time.Duration
 	RefreshTokenTTL  time.Duration
 }
@@ -70,6 +77,13 @@ func Load() (*Config, error) {
 		FCMProjectID:     os.Getenv("STILL_FCM_PROJECT_ID"),
 		FCMCredsJSON:     os.Getenv("STILL_FCM_CREDENTIALS_JSON"),
 		FCMCredsFile:     os.Getenv("STILL_FCM_CREDENTIALS_FILE"),
+		SMTPHost:         os.Getenv("STILL_SMTP_HOST"),
+		SMTPPort:         envOr("STILL_SMTP_PORT", "587"),
+		SMTPUser:         os.Getenv("STILL_SMTP_USER"),
+		SMTPPass:         os.Getenv("STILL_SMTP_PASS"),
+		SMTPFrom:         os.Getenv("STILL_SMTP_FROM"),
+		PlayPackageName:  envOr("STILL_PLAY_PACKAGE_NAME", "com.still.app"),
+		PlayCredsFile:    os.Getenv("STILL_PLAY_CREDENTIALS_FILE"),
 		AccessTokenTTL:   15 * time.Minute,
 		RefreshTokenTTL:  30 * 24 * time.Hour,
 	}

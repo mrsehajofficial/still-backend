@@ -20,20 +20,38 @@ import (
 	"github.com/stillapp/still/backend/internal/messages"
 	"github.com/stillapp/still/backend/internal/observability"
 	"github.com/stillapp/still/backend/internal/push"
+	"github.com/stillapp/still/backend/internal/ratelimit"
 	"google.golang.org/protobuf/proto"
 )
 
 const (
-	writeQueueCap = 256
-	pingInterval  = 25 * time.Second
-	writeTimeout  = 10 * time.Second
-	maxFrameBytes = 1 << 20 // 1 MiB max WS protobuf frame
-	pubsubChannel = "still:events"
+	writeQueueCap  = 256
+	pingInterval   = 25 * time.Second
+	writeTimeout   = 10 * time.Second
+	maxFrameBytes  = 1 << 20 // 1 MiB max WS protobuf frame
+	pubsubChannel  = "still:events"
+	controlChannel = "still:control"
+	pushQueueCap   = 1024
+	pushWorkers    = 4
 )
 
 type pubsubEnvelope struct {
 	TargetUserID string `json:"u"`
 	FrameBytes   []byte `json:"f"`
+}
+
+type controlEvent struct {
+	Action       string `json:"action"` // disconnect_device | disconnect_user | disconnect_others
+	UserID       string `json:"user_id"`
+	DeviceID     string `json:"device_id,omitempty"`
+	KeepDeviceID string `json:"keep_device_id,omitempty"`
+}
+
+type pushJob struct {
+	userID string
+	convID string
+	itemID string
+	kind   string
 }
 
 type client struct {
@@ -64,18 +82,30 @@ func (c *client) enqueue(b []byte) bool {
 }
 
 type Hub struct {
-	pool    *pgxpool.Pool
-	rdb     *redis.Client
-	jwtPub  ed25519.PublicKey
-	msgs    *messages.Service
-	calls   *calls.Service
-	push    push.Sender
-	metrics *observability.Metrics
-	log     *slog.Logger
+	pool             *pgxpool.Pool
+	rdb              *redis.Client
+	jwtPub           ed25519.PublicKey
+	msgs             *messages.Service
+	calls            *calls.Service
+	push             push.Sender
+	metrics          *observability.Metrics
+	log              *slog.Logger
+	sessionValidator auth.SessionValidator
+	limiter          *ratelimit.Limiter
 
-	mu      sync.RWMutex
-	byUser  map[string]map[string]*client // userID -> deviceID -> client
-	cancel  context.CancelFunc
+	mu         sync.RWMutex
+	byUser     map[string]map[string]*client // userID -> deviceID -> client
+	cancel     context.CancelFunc
+	pushCh     chan pushJob
+	workerWg   sync.WaitGroup
+}
+
+func (h *Hub) SetSessionValidator(v auth.SessionValidator) {
+	h.sessionValidator = v
+}
+
+func (h *Hub) SetLimiter(l *ratelimit.Limiter) {
+	h.limiter = l
 }
 
 func NewHub(
@@ -101,38 +131,141 @@ func NewHub(
 	}
 }
 
-// Start begins Redis Pub/Sub fan-out listener for multi-node horizontal scaling.
+// Start begins Redis Pub/Sub fan-out (with automatic resubscribe on disconnect) and async FCM push workers.
 func (h *Hub) Start(ctx context.Context) {
+	subCtx, cancel := context.WithCancel(ctx)
+	h.cancel = cancel
+	h.pushCh = make(chan pushJob, pushQueueCap)
+	for i := 0; i < pushWorkers; i++ {
+		h.workerWg.Add(1)
+		go func() {
+			defer h.workerWg.Done()
+			for {
+				select {
+				case <-subCtx.Done():
+					return
+				case job, ok := <-h.pushCh:
+					if !ok {
+						return
+					}
+					pCtx, pCancel := context.WithTimeout(subCtx, 10*time.Second)
+					h.sendOfflinePushSync(pCtx, job.userID, job.convID, job.itemID, job.kind)
+					pCancel()
+				}
+			}
+		}()
+	}
+
 	if h.rdb == nil {
 		return
 	}
-	subCtx, cancel := context.WithCancel(ctx)
-	h.cancel = cancel
-	sub := h.rdb.Subscribe(subCtx, pubsubChannel)
 	go func() {
-		defer func() { _ = sub.Close() }()
-		ch := sub.Channel()
+		backoff := 500 * time.Millisecond
 		for {
+			if subCtx.Err() != nil {
+				return
+			}
+			sub := h.rdb.Subscribe(subCtx, pubsubChannel, controlChannel)
+			ch := sub.Channel()
+			for {
+				select {
+				case <-subCtx.Done():
+					_ = sub.Close()
+					return
+				case msg, ok := <-ch:
+					if !ok {
+						_ = sub.Close()
+						if h.log != nil {
+							h.log.Warn("redis_pubsub_dropped_reconnecting", "backoff", backoff.String())
+						}
+						goto reconnect
+					}
+					backoff = 500 * time.Millisecond
+					if msg.Channel == controlChannel {
+						var ce controlEvent
+						if err := json.Unmarshal([]byte(msg.Payload), &ce); err == nil {
+							h.applyControlLocal(ce)
+						}
+					} else {
+						var env pubsubEnvelope
+						if err := json.Unmarshal([]byte(msg.Payload), &env); err == nil {
+							h.deliverLocal(env.TargetUserID, env.FrameBytes)
+						}
+					}
+				}
+			}
+		reconnect:
 			select {
 			case <-subCtx.Done():
 				return
-			case msg, ok := <-ch:
-				if !ok {
-					return
-				}
-				var env pubsubEnvelope
-				if err := json.Unmarshal([]byte(msg.Payload), &env); err == nil {
-					h.deliverLocal(env.TargetUserID, env.FrameBytes)
+			case <-time.After(backoff):
+				if backoff < 15*time.Second {
+					backoff *= 2
 				}
 			}
 		}
 	}()
 }
 
+func (h *Hub) applyControlLocal(ce controlEvent) {
+	switch ce.Action {
+	case "disconnect_device":
+		h.disconnectLocal(ce.UserID, ce.DeviceID, "")
+	case "disconnect_user":
+		h.disconnectLocal(ce.UserID, "", "")
+	case "disconnect_others":
+		h.disconnectLocal(ce.UserID, "", ce.KeepDeviceID)
+	}
+}
+
+func (h *Hub) disconnectLocal(userID, targetDeviceID, keepDeviceID string) {
+	h.mu.RLock()
+	devs := h.byUser[userID]
+	var toClose []*client
+	for devID, cl := range devs {
+		if targetDeviceID != "" && devID != targetDeviceID {
+			continue
+		}
+		if keepDeviceID != "" && devID == keepDeviceID {
+			continue
+		}
+		toClose = append(toClose, cl)
+	}
+	h.mu.RUnlock()
+	for _, cl := range toClose {
+		cl.close()
+	}
+}
+
+func (h *Hub) publishControl(ce controlEvent) {
+	h.applyControlLocal(ce)
+	if h.rdb != nil {
+		if raw, err := json.Marshal(ce); err == nil {
+			_ = h.rdb.Publish(context.Background(), controlChannel, raw).Err()
+		}
+	}
+}
+
+// DisconnectDevice immediately closes active WebSockets for a revoked device across nodes.
+func (h *Hub) DisconnectDevice(userID, deviceID string) {
+	h.publishControl(controlEvent{Action: "disconnect_device", UserID: userID, DeviceID: deviceID})
+}
+
+// DisconnectUser immediately closes all active WebSockets for a user across nodes.
+func (h *Hub) DisconnectUser(userID string) {
+	h.publishControl(controlEvent{Action: "disconnect_user", UserID: userID})
+}
+
+// DisconnectOtherDevices closes every WebSocket for a user except keepDeviceID.
+func (h *Hub) DisconnectOtherDevices(userID, keepDeviceID string) {
+	h.publishControl(controlEvent{Action: "disconnect_others", UserID: userID, KeepDeviceID: keepDeviceID})
+}
+
 func (h *Hub) Stop() {
 	if h.cancel != nil {
 		h.cancel()
 	}
+	h.workerWg.Wait()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, devs := range h.byUser {
@@ -143,14 +276,23 @@ func (h *Hub) Stop() {
 }
 
 func (h *Hub) HandleWS(w http.ResponseWriter, r *http.Request) {
+	// Strict Authorization header auth only (?token= query param removed to prevent proxy log leakage, SEC-10).
 	token := auth.ExtractBearerToken(r)
 	if token == "" {
-		token = r.URL.Query().Get("token")
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
 	}
 	claims, err := auth.VerifyJWT(h.jwtPub, token, "access", time.Now())
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
+	}
+	if h.sessionValidator != nil {
+		active, vErr := h.sessionValidator.IsSessionActive(r.Context(), claims.Subject, claims.DeviceID, claims.SessionID)
+		if vErr != nil || !active {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
 	}
 
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
@@ -295,6 +437,10 @@ func (h *Hub) dispatch(ctx context.Context, c *client, frame *stillv1.ClientFram
 		})
 
 	case *stillv1.ClientFrame_SendMessage:
+		if !h.allowWSFrame(ctx, c, "ws_msg", 40, 10*time.Second) {
+			h.sendError(c, frame.ReqId, "rate_limited", "sending too fast, slow down", true)
+			return
+		}
 		if len(p.SendMessage.Envelopes) == 0 {
 			h.sendError(c, frame.ReqId, "missing_envelopes", "at least one device envelope is required", false)
 			return
@@ -334,10 +480,10 @@ func (h *Hub) dispatch(ctx context.Context, c *client, frame *stillv1.ClientFram
 		for _, memberID := range res.Members {
 			if memberID == c.userID {
 				// Deliver to sender's other devices if an envelope exists.
-				h.deliverMessageEnvelopes(ctx, memberID, c.deviceID, p.SendMessage, res, c.userID, envByDevice)
+				h.deliverMessageEnvelopes(ctx, memberID, c.deviceID, c.deviceID, p.SendMessage, res, c.userID, envByDevice)
 				continue
 			}
-			delivered := h.deliverMessageEnvelopes(ctx, memberID, "", p.SendMessage, res, c.userID, envByDevice)
+			delivered := h.deliverMessageEnvelopes(ctx, memberID, "", c.deviceID, p.SendMessage, res, c.userID, envByDevice)
 			if !delivered && h.push != nil {
 				h.sendOfflinePush(ctx, memberID, p.SendMessage.ConversationId, res.ServerMsgID, "message")
 			}
@@ -356,6 +502,9 @@ func (h *Hub) dispatch(ctx context.Context, c *client, frame *stillv1.ClientFram
 		})
 
 	case *stillv1.ClientFrame_Typing:
+		if !h.allowWSFrame(ctx, c, "ws_typing", 20, 10*time.Second) {
+			return
+		}
 		if ok, _ := h.msgs.IsMember(ctx, p.Typing.ConversationId, c.userID); !ok {
 			return
 		}
@@ -392,11 +541,7 @@ func (h *Hub) dispatch(ctx context.Context, c *client, frame *stillv1.ClientFram
 		}
 		members, _ := h.msgs.MemberIDs(ctx, p.EditMessage.ConversationId)
 		envByDev := make(map[string]*stillv1.CiphertextEnvelope, len(p.EditMessage.Envelopes))
-		var fallback *stillv1.CiphertextEnvelope
 		for _, e := range p.EditMessage.Envelopes {
-			if fallback == nil {
-				fallback = e
-			}
 			envByDev[e.RecipientDeviceId] = e
 		}
 		for _, uid := range members {
@@ -408,9 +553,10 @@ func (h *Hub) dispatch(ctx context.Context, c *client, frame *stillv1.ClientFram
 			}
 			h.mu.RUnlock()
 			for _, cl := range targets {
+				// Never leak another device's Signal ciphertext to a mismatched device.
 				env := envByDev[cl.deviceID]
 				if env == nil {
-					env = fallback
+					continue
 				}
 				h.sendFrame(cl, &stillv1.ServerFrame{
 					ServerTsMs: time.Now().UnixMilli(),
@@ -449,6 +595,10 @@ func (h *Hub) dispatch(ctx context.Context, c *client, frame *stillv1.ClientFram
 		})
 
 	case *stillv1.ClientFrame_Reaction:
+		if !h.allowWSFrame(ctx, c, "ws_reaction", 30, 10*time.Second) {
+			h.sendError(c, frame.ReqId, "rate_limited", "too many reactions, slow down", true)
+			return
+		}
 		cleared, err := h.msgs.SetReaction(ctx, c.userID, p.Reaction)
 		if err != nil {
 			h.sendError(c, frame.ReqId, "reaction_failed", err.Error(), false)
@@ -542,6 +692,9 @@ func (h *Hub) handleCallSignal(ctx context.Context, c *client, reqID uint64, sig
 		creds := h.calls.GenerateTURNCredentials(sig.ToUserId, time.Now())
 		ev.Invite.IceServers = creds
 		h.calls.RecordStart(ctx, sig.CallId, sig.ConversationId, c.userID, sig.ToUserId, ev.Invite.MediaKind)
+		if h.metrics != nil {
+			h.metrics.ActiveCalls.Inc()
+		}
 		// Send TURN credentials back to caller immediately.
 		h.sendFrame(c, &stillv1.ServerFrame{
 			ReqId:      reqID,
@@ -576,6 +729,9 @@ func (h *Hub) handleCallSignal(ctx context.Context, c *client, reqID uint64, sig
 		})
 	case *stillv1.CallSignal_Hangup:
 		h.calls.RecordEnd(ctx, sig.CallId, ev.Hangup.Reason)
+		if h.metrics != nil {
+			h.metrics.ActiveCalls.Dec()
+		}
 		h.publishUserFrame(ctx, sig.ToUserId, &stillv1.ServerFrame{
 			ServerTsMs: time.Now().UnixMilli(),
 			Payload:    &stillv1.ServerFrame_CallSignal{CallSignal: sig},
@@ -592,6 +748,7 @@ func (h *Hub) deliverMessageEnvelopes(
 	ctx context.Context,
 	userID string,
 	skipDeviceID string,
+	senderDeviceID string,
 	req *stillv1.SendMessageReq,
 	res messages.PersistedMessage,
 	senderID string,
@@ -623,6 +780,7 @@ func (h *Hub) deliverMessageEnvelopes(
 					Seq:            res.Seq,
 					ClientMsgId:    req.ClientMsgId,
 					SenderId:       senderID,
+					SenderDeviceId: senderDeviceID,
 					ReplyToMsgId:   req.ReplyToMsgId,
 					MsgKind:        req.MsgKind,
 					CreatedAtMs:    res.CreatedAtMs,
@@ -649,6 +807,7 @@ func (h *Hub) deliverMessageEnvelopes(
 						Seq:            res.Seq,
 						ClientMsgId:    req.ClientMsgId,
 						SenderId:       senderID,
+						SenderDeviceId: senderDeviceID,
 						MsgKind:        req.MsgKind,
 						CreatedAtMs:    res.CreatedAtMs,
 					},
@@ -740,7 +899,42 @@ func (h *Hub) sendError(c *client, reqID uint64, code, msg string, retryable boo
 	})
 }
 
+func (h *Hub) allowWSFrame(ctx context.Context, c *client, bucket string, limit int, window time.Duration) bool {
+	if h.limiter == nil {
+		return true
+	}
+	ok, err := h.limiter.Allow(ctx, bucket, c.deviceID, limit, window)
+	if err != nil {
+		return true
+	}
+	if !ok && h.metrics != nil {
+		h.metrics.RateLimitDenied.WithLabelValues(bucket).Inc()
+	}
+	return ok
+}
+
 func (h *Hub) sendOfflinePush(ctx context.Context, userID, convID, itemID, kind string) {
+	if h.push == nil {
+		return
+	}
+	if h.pushCh != nil {
+		select {
+		case h.pushCh <- pushJob{userID: userID, convID: convID, itemID: itemID, kind: kind}:
+			return
+		default:
+			if h.log != nil {
+				h.log.Warn("push_queue_full_dropping_wakeup", "kind", kind)
+			}
+			return
+		}
+	}
+	h.sendOfflinePushSync(ctx, userID, convID, itemID, kind)
+}
+
+func (h *Hub) sendOfflinePushSync(ctx context.Context, userID, convID, itemID, kind string) {
+	if h.pool == nil || h.push == nil {
+		return
+	}
 	rows, err := h.pool.Query(ctx, `
 		SELECT fcm_token FROM devices
 		WHERE user_id = $1 AND revoked_at IS NULL AND fcm_token IS NOT NULL AND fcm_token <> ''
