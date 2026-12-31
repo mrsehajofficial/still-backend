@@ -39,7 +39,7 @@ func serveEmbedded(sub fs.FS, name, contentType, cacheControl string, isHTML boo
 	}
 }
 
-// RegisterRoutes mounts the Still showcase website, Web Connect QR portal, and static assets.
+// RegisterRoutes mounts the Still showcase website and static assets.
 func RegisterRoutes(r interface {
 	Get(pattern string, h http.HandlerFunc)
 }) {
@@ -48,13 +48,8 @@ func RegisterRoutes(r interface {
 		panic(err)
 	}
 	r.Get("/", serveEmbedded(sub, "index.html", "text/html; charset=utf-8", "public, max-age=120", true))
-	r.Get("/web", serveEmbedded(sub, "web.html", "text/html; charset=utf-8", "no-store", true))
-	r.Get("/web/", serveEmbedded(sub, "web.html", "text/html; charset=utf-8", "no-store", true))
-	r.Get("/web/approve", serveEmbedded(sub, "approve.html", "text/html; charset=utf-8", "no-store", true))
 	r.Get("/styles.css", serveEmbedded(sub, "styles.css", "text/css; charset=utf-8", "public, max-age=300", false))
 	r.Get("/app.js", serveEmbedded(sub, "app.js", "application/javascript; charset=utf-8", "public, max-age=300", false))
-	r.Get("/web.js", serveEmbedded(sub, "web.js", "application/javascript; charset=utf-8", "public, max-age=300", false))
-	r.Get("/approve.js", serveEmbedded(sub, "approve.js", "application/javascript; charset=utf-8", "public, max-age=300", false))
 
 	for _, f := range []string{
 		"geist_regular.ttf",

@@ -28,7 +28,7 @@
             <button class="fam-btn" type="button" data-family="grey">Grey</button>
           </div>
           <button id="themeToggleBtn" class="btn btn-ghost btn-sm" type="button" aria-label="Toggle dark or light mode">Light</button>
-          <a class="btn btn-primary btn-sm" href="/web">Web Connect</a>
+          <a class="btn btn-primary btn-sm" href="#status">v1.5.3</a>
         </div>
       </div>
     </header>
@@ -46,14 +46,14 @@
               Still keeps just the part of social media that matters: private chats, voice notes, encrypted files, custom themes, and direct calling — with zero Reels, zero feeds, and zero ads.
             </p>
             <div class="hero-cta">
-              <a class="btn btn-primary btn-lg" href="/web">Connect Browser (QR)</a>
-              <a class="btn btn-secondary btn-lg" href="#status">See v1.5.2 Release</a>
+              <a class="btn btn-primary btn-lg" href="#features">Explore Features</a>
+              <a class="btn btn-secondary btn-lg" href="#status">See v1.5.3 Release</a>
             </div>
             <div class="hero-stats">
               <div><div class="stat-val">00</div><div class="stat-lbl">Reels, feeds, or ads</div></div>
               <div><div class="stat-val">PQXDH</div><div class="stat-lbl">X25519 + ML-KEM-1024</div></div>
               <div><div class="stat-val">20</div><div class="stat-lbl">Hand-tuned chat themes</div></div>
-              <div><div class="stat-val">3H</div><div class="stat-lbl">Strict browser limit</div></div>
+              <div><div class="stat-val">E2EE</div><div class="stat-lbl">On-device keys only</div></div>
             </div>
           </div>
 
@@ -90,7 +90,7 @@
         <div class="container">
           <div class="section-eyebrow">Built for focus</div>
           <h2>Everything you used DMs for. Nothing you didn't.</h2>
-          <p class="section-desc">Crafted in the Signature aesthetic for Android phones, tablets, Googlebooks, and short-lived QR-paired browser sessions.</p>
+          <p class="section-desc">Crafted in the Signature aesthetic for Android phones, tablets, and Googlebooks — keeping encryption keys strictly on native devices.</p>
           <div class="grid-3">
             <article class="card card-hover">
               <span class="icon-box" aria-hidden="true">01</span>
@@ -114,8 +114,8 @@
             </article>
             <article class="card card-hover">
               <span class="icon-box" aria-hidden="true">05</span>
-              <h3>QR Web Connect (3 hr)</h3>
-              <p>Pair your browser directly via QR code or pairing code from your phone. Every browser session expires strictly after 3 hours and requires a fresh scan.</p>
+              <h3>Native-Only Privacy</h3>
+              <p>Message keys stay exclusively on your Android phone, tablet, or Googlebook — no browser JavaScript ever touches your encryption keys or plaintext.</p>
             </article>
             <article class="card card-hover">
               <span class="icon-box" aria-hidden="true">06</span>
@@ -181,14 +181,14 @@
                 <li><span>•</span><span><strong>PQXDH + Double Ratchet:</strong> Per-device X25519 + ML-KEM-1024 ciphertexts (<code>libsignal-android 0.110.0</code>) with zero plaintext fallback over the wire.</span></li>
                 <li><span>•</span><span><strong>Encrypted at rest:</strong> Room v2 stores Signal keys, sessions, and outbound queue payloads inside Tink AES-256-GCM envelopes.</span></li>
                 <li><span>•</span><span><strong>Identity change alerts:</strong> Key changes pause sending and raise an alert until you verify the 60-digit safety number.</span></li>
-                <li><span>•</span><span><strong>Hard session controls:</strong> Ed25519 JWTs, rotating refresh tokens with reuse detection, server-enforced revocation, TOTP 2FA, and strict 3-hour Web Connect expiry.</span></li>
-                <li><span>•</span><span><strong>Strict browser boundary:</strong> Web Connect never receives decrypted message plaintext; it manages conversations, themes, friends, calls, and sessions securely.</span></li>
+                <li><span>•</span><span><strong>Hard session controls:</strong> Ed25519 JWTs, rotating refresh tokens with reuse detection, server-enforced revocation, and TOTP 2FA.</span></li>
+                <li><span>•</span><span><strong>Native-only decryption:</strong> Message keys never leave your Android or Googlebook devices; there is no web client exposing keys to browser JavaScript.</span></li>
               </ul>
             </div>
             <div class="card">
               <h3>Still open before public launch</h3>
               <ul class="list-clean">
-                <li><span>•</span><span><strong>Independent crypto audit:</strong> Not yet externally audited — treat v1.5.2 as pre-launch testing until formal review completes.</span></li>
+                <li><span>•</span><span><strong>Independent crypto audit:</strong> Not yet externally audited — treat v1.5.3 as pre-launch testing until formal review completes.</span></li>
                 <li><span>•</span><span><strong>Coturn TURN relay:</strong> Needed for dependable calling across restrictive carrier NATs and corporate firewalls.</span></li>
                 <li><span>•</span><span><strong>Operations &amp; DR:</strong> Automated encrypted backups, restore drills, firewall lockdown, and uptime alerting are queued on the VPS.</span></li>
                 <li><span>•</span><span><strong>Google Play release:</strong> Permanent upload keystore, signed AAB, Play Billing activation for Still Plus, and store listing review remain open.</span></li>
@@ -201,7 +201,7 @@
       <section id="status" class="section">
         <div class="container">
           <div class="section-eyebrow">Current Milestone</div>
-          <h2>Still v1.5.2 · Pre-launch Build</h2>
+          <h2>Still v1.5.3 · Pre-launch Build</h2>
           <p class="section-desc">Running live on <code>still.publicvm.com</code> with PostgreSQL, Redis, Firebase push wake-ups, and hardened Caddy TLS.</p>
           <div class="grid-3">
             <div class="card">
@@ -210,19 +210,19 @@
               <p>Signal PQXDH encryption, encrypted reactions, outbox recovery, older-history sync, Change Password, Disable 2FA, Delete Account, and Abuse Reporting.</p>
             </div>
             <div class="card">
-              <span class="release-badge">NEW · V1.5.1</span>
+              <span class="release-badge">LIVE · V1.5.1</span>
               <h3>Low-Latency Send Fixes</h3>
               <p>Moved network I/O out of <code>cryptoMutex</code>, added in-memory Signal store caches, prioritized instant sends, and fixed 401 key-upload refresh.</p>
             </div>
             <div class="card">
-              <span class="release-badge">NEW · V1.5.2</span>
-              <h3>Signature Redesign &amp; QR Web</h3>
-              <p>Full blank-canvas Dot-Play Signature UI across Android &amp; web (Classic, Coffee, Grey palettes; Geist + Doto fonts) plus 3-hour QR Web Connect.</p>
+              <span class="release-badge">NEW · V1.5.3</span>
+              <h3>Signature Redesign &amp; Reaction Fixes</h3>
+              <p>Full blank-canvas Dot-Play Signature UI across Android &amp; web (Classic, Coffee, Grey palettes; Geist + Doto fonts) plus background-safe encrypted reactions.</p>
             </div>
           </div>
           <div style="margin-top:26px;display:flex;flex-wrap:wrap;gap:10px;">
-            <a class="btn btn-primary" href="/web">Open Web Connect</a>
-            <a class="btn btn-secondary" href="/privacy">Privacy Policy</a>
+            <a class="btn btn-primary" href="/privacy">Privacy Policy</a>
+            <a class="btn btn-secondary" href="/terms">Terms of Service</a>
             <a class="btn btn-secondary" href="/account-deletion">Account Deletion</a>
             <a class="btn btn-secondary" href="/support">Support</a>
           </div>
@@ -234,7 +234,6 @@
       <div class="container footer-inner">
         <div><strong>Still</strong> · <code>com.still.app</code> · Stay connected, minus the scroll.</div>
         <div class="footer-links">
-          <a href="/web">Web Connect</a>
           <a href="/privacy">Privacy</a>
           <a href="/terms">Terms</a>
           <a href="/account-deletion">Account Deletion</a>
