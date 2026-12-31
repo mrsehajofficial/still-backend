@@ -1,7 +1,10 @@
 (function () {
   "use strict";
-  var savedMode = localStorage.getItem("still_site_theme") || "oled";
+  var savedMode = localStorage.getItem("still_site_theme") === "light" ? "light" : "dark";
+  var savedFam = localStorage.getItem("still_site_family");
+  savedFam = (savedFam === "coffee" || savedFam === "grey") ? savedFam : "classic";
   document.documentElement.setAttribute("data-theme", savedMode);
+  document.documentElement.setAttribute("data-family", savedFam);
 
   var params = new URLSearchParams(window.location.search);
   var c = params.get("c") || "";

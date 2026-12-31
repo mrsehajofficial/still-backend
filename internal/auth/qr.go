@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -21,7 +22,7 @@ import (
 const (
 	// WebSessionDuration strictly caps every browser QR Connect session at 3 hours.
 	WebSessionDuration = 3 * time.Hour
-	qrChallengeTTL     = 2 * time.Minute
+	qrChallengeTTL     = 3 * time.Minute
 
 	qrStatusPending  = 0
 	qrStatusApproved = 1
@@ -345,12 +346,14 @@ func (h *Handler) ApproveQRLogin(w http.ResponseWriter, r *http.Request) {
 	if err := tx.QueryRow(r.Context(), `
 		SELECT status, expires_at FROM qr_login_challenges WHERE id = $1 FOR UPDATE
 	`, id).Scan(&curStatus, &curExp); err != nil || curStatus != qrStatusPending || time.Now().After(curExp) {
+		slog.Warn("qr_approve_rejected", "challenge_id", id, "status", curStatus, "err", err)
 		httputil.WriteError(w, http.StatusGone, "qr_expired", "QR code already used or expired")
 		return
 	}
 
 	resp, err := h.issueSessionTxWithCap(r.Context(), tx, user.ID, browserLabel, "web", browserUA, WebSessionDuration)
 	if err != nil {
+		slog.Error("qr_approve_session_failed", "challenge_id", id, "err", err)
 		httputil.WriteError(w, http.StatusInternalServerError, "session_error", "failed to create browser session")
 		return
 	}
@@ -362,6 +365,7 @@ func (h *Handler) ApproveQRLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	sealed, err := EncryptSecret(h.totpEncKey, string(rawJSON))
 	if err != nil {
+		slog.Error("qr_approve_encrypt_failed", "challenge_id", id, "err", err)
 		httputil.WriteError(w, http.StatusInternalServerError, "crypto_error", "failed to seal session handoff")
 		return
 	}
@@ -371,14 +375,17 @@ func (h *Handler) ApproveQRLogin(w http.ResponseWriter, r *http.Request) {
 		SET status = $2, approved_user_id = $3, approved_device_id = $4, approved_session_id = $5, approved_payload_enc = $6
 		WHERE id = $1
 	`, id, qrStatusApproved, user.ID, resp.DeviceID, resp.SessionID, sealed); err != nil {
+		slog.Error("qr_approve_update_failed", "challenge_id", id, "err", err)
 		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "failed to approve qr login")
 		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
+		slog.Error("qr_approve_commit_failed", "challenge_id", id, "err", err)
 		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "commit failed")
 		return
 	}
 
+	slog.Info("qr_login_approved", "challenge_id", id, "device_id", resp.DeviceID, "browser", browserLabel)
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":                    true,
 		"browser_label":         browserLabel,
@@ -387,9 +394,22 @@ func (h *Handler) ApproveQRLogin(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func qrExpiredReason(found bool, status int, pastExpiry bool) string {
+	if !found {
+		return "not_found"
+	}
+	if status == qrStatusClaimed {
+		return "claimed"
+	}
+	if status == qrStatusExpired || (status == qrStatusPending && pastExpiry) {
+		return "ttl_expired"
+	}
+	return "expired"
+}
+
 func (h *Handler) PollQRLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !h.checkLimit(w, r, "qr_poll", httputil.ClientIP(r), 60, time.Minute) {
+	if !h.checkLimit(w, r, "qr_poll", httputil.ClientIP(r), 90, time.Minute) {
 		return
 	}
 	challengeID := strings.TrimSpace(r.URL.Query().Get("challenge_id"))
@@ -411,7 +431,7 @@ func (h *Handler) PollQRLogin(w http.ResponseWriter, r *http.Request) {
 		FROM qr_login_challenges WHERE id = $1
 	`, challengeID).Scan(&pollHash, &status, &expiresAt)
 	if err != nil {
-		httputil.WriteJSON(w, http.StatusOK, map[string]any{"status": "expired"})
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{"status": "expired", "reason": qrExpiredReason(false, 0, false)})
 		return
 	}
 	if subtle.ConstantTimeCompare(hashQRToken(pollToken), pollHash) != 1 {
@@ -422,7 +442,7 @@ func (h *Handler) PollQRLogin(w http.ResponseWriter, r *http.Request) {
 	if status == qrStatusPending {
 		if time.Now().After(expiresAt) {
 			_, _ = h.pool.Exec(r.Context(), `UPDATE qr_login_challenges SET status = $2 WHERE id = $1`, challengeID, qrStatusExpired)
-			httputil.WriteJSON(w, http.StatusOK, map[string]any{"status": "expired"})
+			httputil.WriteJSON(w, http.StatusOK, map[string]any{"status": "expired", "reason": qrExpiredReason(true, status, true)})
 			return
 		}
 		rem := int(time.Until(expiresAt).Seconds())
@@ -433,32 +453,62 @@ func (h *Handler) PollQRLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if status != qrStatusApproved {
-		httputil.WriteJSON(w, http.StatusOK, map[string]any{"status": "expired"})
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{"status": "expired", "reason": qrExpiredReason(true, status, false)})
 		return
 	}
 
-	// Atomically claim the encrypted payload exactly once and wipe it from PostgreSQL.
-	var sealed []byte
-	err = h.pool.QueryRow(r.Context(), `
-		UPDATE qr_login_challenges
-		SET status = $2, approved_payload_enc = NULL
-		WHERE id = $1 AND status = $3 AND approved_payload_enc IS NOT NULL
-		RETURNING approved_payload_enc
-	`, challengeID, qrStatusClaimed, qrStatusApproved).Scan(&sealed)
+	// Atomically read the pre-update encrypted payload under row lock, decrypt it,
+	// and only then mark claimed + wipe approved_payload_enc.
+	// Note: PostgreSQL UPDATE ... SET col = NULL ... RETURNING col returns NULL (post-update).
+	tx, err := h.pool.Begin(r.Context())
 	if err != nil {
-		httputil.WriteJSON(w, http.StatusOK, map[string]any{"status": "expired"})
+		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "database unavailable")
 		return
 	}
+	defer func() { _ = tx.Rollback(r.Context()) }()
+
+	var sealed []byte
+	err = tx.QueryRow(r.Context(), `
+		SELECT approved_payload_enc
+		FROM qr_login_challenges
+		WHERE id = $1 AND status = $2 AND approved_payload_enc IS NOT NULL
+		FOR UPDATE
+	`, challengeID, qrStatusApproved).Scan(&sealed)
+	if err != nil || len(sealed) == 0 {
+		slog.Warn("qr_poll_claim_miss", "challenge_id", challengeID, "sealed_len", len(sealed), "err", err)
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{"status": "expired", "reason": "claimed"})
+		return
+	}
+
 	plain, err := DecryptSecret(h.totpEncKey, sealed)
 	if err != nil {
+		slog.Error("qr_poll_decrypt_failed", "challenge_id", challengeID, "err", err)
 		httputil.WriteError(w, http.StatusInternalServerError, "crypto_error", "failed to open session handoff")
 		return
 	}
 	var resp authResp
 	if err := json.Unmarshal([]byte(plain), &resp); err != nil {
+		slog.Error("qr_poll_decode_failed", "challenge_id", challengeID, "err", err)
 		httputil.WriteError(w, http.StatusInternalServerError, "decode_error", "corrupt session handoff")
 		return
 	}
+
+	if _, err := tx.Exec(r.Context(), `
+		UPDATE qr_login_challenges
+		SET status = $2, approved_payload_enc = NULL
+		WHERE id = $1
+	`, challengeID, qrStatusClaimed); err != nil {
+		slog.Error("qr_poll_wipe_failed", "challenge_id", challengeID, "err", err)
+		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "failed to finalize login handoff")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		slog.Error("qr_poll_commit_failed", "challenge_id", challengeID, "err", err)
+		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "commit failed")
+		return
+	}
+
+	slog.Info("qr_login_claimed", "challenge_id", challengeID, "device_id", resp.DeviceID)
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":                "approved",
 		"access_token":          resp.AccessToken,

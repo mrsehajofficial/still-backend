@@ -66,6 +66,8 @@
   var qrChallenge = null;
   var qrPollTimer = null;
   var qrCountdownTimer = null;
+  var qrPollInFlight = false;
+  var qrGeneration = 0;
   var sessionTimer = null;
   var refreshTimer = null;
   var activeSession = null;
@@ -137,10 +139,13 @@
   function stopQRTimers() {
     if (qrPollTimer) { clearInterval(qrPollTimer); qrPollTimer = null; }
     if (qrCountdownTimer) { clearInterval(qrCountdownTimer); qrCountdownTimer = null; }
+    qrPollInFlight = false;
   }
 
   function startQRChallenge() {
     stopQRTimers();
+    var myGen = ++qrGeneration;
+    qrChallenge = null;
     qrImg.classList.add("hidden");
     qrLoading.classList.remove("hidden");
     qrLoading.textContent = "Generating QR…";
@@ -153,8 +158,10 @@
         return r.json();
       })
       .then(function (data) {
+        if (myGen !== qrGeneration) return;
         qrChallenge = data;
-        var qrExpiresAt = Date.now() + (data.expires_in_sec || 120) * 1000;
+        var activeChallenge = data;
+        var qrExpiresAt = Date.now() + (data.expires_in_sec || 180) * 1000;
         // Render server-generated SVG via data URI image (strict CSP safe, zero inline script surface).
         qrImg.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(data.qr_svg);
         qrImg.classList.remove("hidden");
@@ -163,6 +170,7 @@
         browserLabelText.textContent = "This browser: " + (data.browser_label || "Web Browser");
 
         function tickQr() {
+          if (myGen !== qrGeneration) return;
           var remSec = Math.max(0, Math.ceil((qrExpiresAt - Date.now()) / 1000));
           if (remSec <= 0) {
             qrStatusText.textContent = "QR expired — click New QR to generate another.";
@@ -175,14 +183,32 @@
         qrCountdownTimer = setInterval(tickQr, 1000);
 
         qrPollTimer = setInterval(function () {
-          if (!qrChallenge) return;
-          fetch("/v1/auth/qr/status?challenge_id=" + encodeURIComponent(qrChallenge.challenge_id), {
-            headers: { "X-QR-Poll-Token": qrChallenge.poll_token },
+          if (myGen !== qrGeneration || qrPollInFlight) return;
+          qrPollInFlight = true;
+          fetch("/v1/auth/qr/status?challenge_id=" + encodeURIComponent(activeChallenge.challenge_id), {
+            headers: { "X-QR-Poll-Token": activeChallenge.poll_token },
             cache: "no-store"
           })
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
+            .then(function (r) {
+              return r.json().catch(function () { return {}; }).then(function (body) {
+                return { ok: r.ok, statusCode: r.status, body: body };
+              });
+            })
+            .then(function (resp) {
+              if (myGen !== qrGeneration) return;
+              if (!resp.ok) {
+                if (resp.statusCode === 429) {
+                  qrStatusText.textContent = "Polling throttled — waiting a moment…";
+                } else {
+                  qrStatusText.textContent = (resp.body && resp.body.message)
+                    ? ("Server error: " + resp.body.message)
+                    : ("Server error (" + resp.statusCode + ") — retrying…");
+                }
+                return;
+              }
+              var res = resp.body || {};
               if (res.status === "approved" && res.access_token) {
+                qrGeneration++;
                 stopQRTimers();
                 saveSession({
                   access_token: res.access_token,
@@ -194,17 +220,27 @@
                 });
                 showBanner("", "");
                 openDashboard();
+              } else if (res.status === "pending" && typeof res.expires_in_sec === "number") {
+                qrExpiresAt = Date.now() + Math.max(0, res.expires_in_sec) * 1000;
               } else if (res.status === "expired") {
                 stopQRTimers();
-                qrStatusText.textContent = "QR expired — click New QR to generate another.";
+                qrStatusText.textContent = res.reason === "claimed"
+                  ? "This QR code was already used — click New QR to generate another."
+                  : "QR expired — click New QR to generate another.";
               }
             })
             .catch(function () {
-              qrStatusText.textContent = "Temporary network hiccup — retrying…";
+              if (myGen === qrGeneration) {
+                qrStatusText.textContent = "Temporary network hiccup — retrying…";
+              }
+            })
+            .finally(function () {
+              if (myGen === qrGeneration) qrPollInFlight = false;
             });
         }, 2000);
       })
       .catch(function (err) {
+        if (myGen !== qrGeneration) return;
         qrLoading.textContent = "Unavailable";
         qrStatusText.textContent = "Could not create QR challenge: " + err.message;
       });

@@ -70,3 +70,26 @@ func TestCapSessionTTLs_StrictlyEnforces3Hours(t *testing.T) {
 		t.Fatal("expected expired hard cap to be rejected")
 	}
 }
+
+func TestQRExpiredReasonAndChallengeTTL(t *testing.T) {
+	if qrChallengeTTL < 2*time.Minute {
+		t.Fatalf("expected QR challenge TTL >= 2m, got %v", qrChallengeTTL)
+	}
+	cases := []struct {
+		found      bool
+		status     int
+		pastExpiry bool
+		want       string
+	}{
+		{false, 0, false, "not_found"},
+		{true, qrStatusClaimed, false, "claimed"},
+		{true, qrStatusExpired, false, "ttl_expired"},
+		{true, qrStatusPending, true, "ttl_expired"},
+		{true, qrStatusApproved, false, "expired"},
+	}
+	for _, tc := range cases {
+		if got := qrExpiredReason(tc.found, tc.status, tc.pastExpiry); got != tc.want {
+			t.Fatalf("qrExpiredReason(%v,%d,%v)=%q, want %q", tc.found, tc.status, tc.pastExpiry, got, tc.want)
+		}
+	}
+}
