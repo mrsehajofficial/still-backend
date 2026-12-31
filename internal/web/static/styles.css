@@ -733,8 +733,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .scurve-orb {
   position: absolute;
   z-index: 3;
-  left: 38%;
-  top: 52%;
+  left: 39%;
+  top: 50%;
   width: 48px;
   height: 48px;
   transform: translate(-50%, -50%);
@@ -748,8 +748,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.16s ease, background 0.18s ease, color 0.18s ease;
-  box-shadow: 0 0 0 4px var(--surface-high);
+  transition: transform 0.16s ease, opacity 0.18s ease, background 0.18s ease, color 0.18s ease;
 }
 .scurve-orb:hover { transform: translate(-50%, -50%) scale(1.07); }
 .scurve-notch {
@@ -847,8 +846,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   height: 100%;
-  align-items: end;
-  padding: 0 4px 4px;
+  align-items: center;
+  padding: 12px 4px 10px;
 }
 .scurve-dock-tab {
   background: transparent;
@@ -878,14 +877,22 @@ button, input, textarea, select { font: inherit; color: inherit; }
   line-height: 1.1;
 }
 .scurve-dock-wrap.is-scurve .scurve-dock-tab.active .scurve-tab-orb {
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 30px;
   background: var(--accent);
   color: var(--on-accent);
-  transform: translateY(-10px);
+  transform: none;
+}
+.scurve-dock-wrap.is-scurve .scurve-dock-tab.active {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: 999px;
+  height: 46px;
+  margin-bottom: 5px;
+  justify-content: center;
 }
 .scurve-dock-wrap.is-scurve .scurve-dock-tab.active .scurve-tab-lbl {
-  color: var(--on-base);
+  color: var(--on-accent);
   font-weight: 600;
 }
 .scurve-dock-wrap.is-flat .scurve-dock-tab {
