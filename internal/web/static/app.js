@@ -1,0 +1,190 @@
+(function () {
+  "use strict";
+
+  var THEMES = [
+    { id: "classic", name: "Classic", sub: "Blue & iris gradient", grad: "linear-gradient(135deg,#3797F0,#5B51D8)", accent: "#3797F0", oledBg: "#000000", oledIn: "#1A1B1F", darkBg: "#0E0F12", darkIn: "#23252C", lightBg: "#FFFFFF", lightIn: "#F1F2F6", pattern: "Solid" },
+    { id: "ocean", name: "Ocean", sub: "Deep teal & cerulean tide", grad: "linear-gradient(135deg,#0077B6,#00B4D8)", accent: "#00B4D8", oledBg: "#000000", oledIn: "#0E242E", darkBg: "#07161E", darkIn: "#12303D", lightBg: "#F2FAFC", lightIn: "#E0F2F7", pattern: "Waves" },
+    { id: "berry", name: "Berry", sub: "Plum, magenta & orchid", grad: "linear-gradient(135deg,#C2185B,#7B1FA2)", accent: "#D81B60", oledBg: "#000000", oledIn: "#241020", darkBg: "#180915", darkIn: "#32172C", lightBg: "#FDF3F8", lightIn: "#F3E2EC", pattern: "Dots" },
+    { id: "sunset", name: "Sunset", sub: "Warm coral & amber dusk", grad: "linear-gradient(135deg,#F4511E,#E91E63)", accent: "#FF6E40", oledBg: "#000000", oledIn: "#261513", darkBg: "#1A0E0C", darkIn: "#341E1A", lightBg: "#FFF6F2", lightIn: "#FAE6DC", pattern: "Ripples" },
+    { id: "love", name: "Love", sub: "Soft rose & crimson glow", grad: "linear-gradient(135deg,#E53955,#F06292)", accent: "#E53955", oledBg: "#000000", oledIn: "#251017", darkBg: "#1A0A0F", darkIn: "#331820", lightBg: "#FFF4F6", lightIn: "#F9E1E6", pattern: "Hearts" },
+    { id: "lofi", name: "Lo-Fi", sub: "Late-night indigo & lilac", grad: "linear-gradient(135deg,#5E35B1,#3949AB)", accent: "#7E57C2", oledBg: "#000000", oledIn: "#18142C", darkBg: "#0D0B1B", darkIn: "#211C3B", lightBg: "#F5F3FC", lightIn: "#E5E0F6", pattern: "Stars" },
+    { id: "tiedye", name: "Tie-Dye", sub: "Playful indigo to coral", grad: "linear-gradient(135deg,#6A11CB,#2575FC,#00C9A7)", accent: "#2575FC", oledBg: "#000000", oledIn: "#151A2E", darkBg: "#0C1020", darkIn: "#1D243E", lightBg: "#F6F7FF", lightIn: "#E4EAFA", pattern: "Waves" },
+    { id: "candy", name: "Candy", sub: "Cotton candy sky & pink", grad: "linear-gradient(135deg,#D81B99,#42A5F5)", accent: "#D81B99", oledBg: "#000000", oledIn: "#211526", darkBg: "#170E1A", darkIn: "#2E1E33", lightBg: "#FFF5FC", lightIn: "#F2E2F5", pattern: "Clouds" },
+    { id: "citrus", name: "Citrus", sub: "Tangerine zest & gold", grad: "linear-gradient(135deg,#EF6C00,#D84315)", accent: "#FB8C00", oledBg: "#000000", oledIn: "#241A0D", darkBg: "#191208", darkIn: "#332512", lightBg: "#FFFAF2", lightIn: "#F7ECD9", pattern: "Dots" },
+    { id: "meadow", name: "Meadow", sub: "Emerald moss & fresh mint", grad: "linear-gradient(135deg,#1B8A5A,#2E7D32)", accent: "#26A66D", oledBg: "#000000", oledIn: "#10241C", darkBg: "#081711", darkIn: "#163126", lightBg: "#F2FAF5", lightIn: "#DFEFE5", pattern: "Petals" },
+    { id: "midnight", name: "Midnight", sub: "Starlit navy & slate blue", grad: "linear-gradient(135deg,#1A3A6C,#2E5B9A)", accent: "#5C8EE6", oledBg: "#000000", oledIn: "#111A2B", darkBg: "#070C17", darkIn: "#172236", lightBg: "#F2F5FA", lightIn: "#E0E7F2", pattern: "Stars" },
+    { id: "matcha", name: "Matcha", sub: "Calm ceremonial sage", grad: "linear-gradient(135deg,#4F7942,#3A6332)", accent: "#6B9A5B", oledBg: "#000000", oledIn: "#182014", darkBg: "#0E140C", darkIn: "#212C1C", lightBg: "#F5F8F2", lightIn: "#E5ECDE", pattern: "Ripples" },
+    { id: "peach", name: "Peach", sub: "Velvet apricot & blush", grad: "linear-gradient(135deg,#D96459,#C85A4A)", accent: "#E57A6D", oledBg: "#000000", oledIn: "#251714", darkBg: "#1A100E", darkIn: "#33211D", lightBg: "#FFF6F4", lightIn: "#F8E5DF", pattern: "Clouds" },
+    { id: "cherry", name: "Cherry", sub: "Sakura petals & rosewood", grad: "linear-gradient(135deg,#C8507A,#9F3D66)", accent: "#E0749B", oledBg: "#000000", oledIn: "#24131B", darkBg: "#190C12", darkIn: "#331B26", lightBg: "#FFF5F8", lightIn: "#F5E2E8", pattern: "Petals" },
+    { id: "galaxy", name: "Galaxy", sub: "Cosmic violet & nebula", grad: "linear-gradient(135deg,#4A148C,#1A237E,#006064)", accent: "#7C4DFF", oledBg: "#000000", oledIn: "#141026", darkBg: "#080614", darkIn: "#1B1633", lightBg: "#F4F3FC", lightIn: "#E3E0F5", pattern: "Stars" },
+    { id: "monochrome", name: "Mono", sub: "Editorial charcoal & paper", grad: "linear-gradient(135deg,#26262B,#111114)", accent: "#71717A", oledBg: "#000000", oledIn: "#1B1B1E", darkBg: "#0E0E10", darkIn: "#242428", lightBg: "#FFFFFF", lightIn: "#EEEEF0", pattern: "Geometric" },
+    { id: "aurora", name: "Aurora", sub: "Northern lights teal & violet", grad: "linear-gradient(135deg,#00897B,#3949AB)", accent: "#26A69A", oledBg: "#000000", oledIn: "#0F2223", darkBg: "#071515", darkIn: "#152E2F", lightBg: "#F2FAF9", lightIn: "#DFEFED", pattern: "Waves" },
+    { id: "lavender", name: "Lavender", sub: "Misty iris & muted violet", grad: "linear-gradient(135deg,#7E57C2,#5C6BC0)", accent: "#9575CD", oledBg: "#000000", oledIn: "#1C1729", darkBg: "#110E1A", darkIn: "#262038", lightBg: "#F7F5FC", lightIn: "#E8E2F5", pattern: "Ripples" },
+    { id: "earth", name: "Earth", sub: "Terracotta, clay & sand", grad: "linear-gradient(135deg,#8D5524,#6D4C41)", accent: "#A97142", oledBg: "#000000", oledIn: "#211A14", darkBg: "#16110D", darkIn: "#2E241D", lightBg: "#FAF6F1", lightIn: "#EDE4DA", pattern: "Geometric" },
+    { id: "prism", name: "Prism", sub: "Crisp spectrum facet", grad: "linear-gradient(135deg,#5E35B1,#00838F,#2E7D32)", accent: "#00ACC1", oledBg: "#000000", oledIn: "#141C24", darkBg: "#0A1014", darkIn: "#1C2730", lightBg: "#F5F8FA", lightIn: "#E4ECF2", pattern: "Prism" }
+  ];
+
+  // Site OLED / Light mode toggle
+  var savedMode = localStorage.getItem("still_site_theme") || "oled";
+  function applyMode(mode) {
+    document.documentElement.setAttribute("data-theme", mode);
+    var btn = document.getElementById("themeToggleBtn");
+    if (btn) btn.textContent = mode === "light" ? "OLED" : "Light";
+    try { localStorage.setItem("still_site_theme", mode); } catch (_) {}
+  }
+  applyMode(savedMode);
+  var toggleBtn = document.getElementById("themeToggleBtn");
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", function () {
+      var cur = document.documentElement.getAttribute("data-theme") === "light" ? "oled" : "light";
+      applyMode(cur);
+    });
+  }
+
+  // Live health / RTT probe on landing page
+  var liveDot = document.getElementById("liveDot");
+  var liveText = document.getElementById("liveText");
+  if (liveText && liveDot) {
+    var t0 = performance.now();
+    fetch("/healthz", { cache: "no-store" })
+      .then(function (r) {
+        var ms = Math.max(1, Math.round(performance.now() - t0));
+        if (r.ok) {
+          liveDot.className = "dot";
+          liveText.textContent = "Live on still.publicvm.com · " + ms + " ms";
+        } else {
+          liveDot.className = "dot dot-warn";
+          liveText.textContent = "Server responded " + r.status;
+        }
+      })
+      .catch(function () {
+        liveDot.className = "dot dot-red";
+        liveText.textContent = "Unable to reach health endpoint";
+      });
+  }
+
+  // Interactive 20-Theme Studio
+  var grid = document.getElementById("themeGrid");
+  if (!grid) return;
+
+  var activeTheme = THEMES[0];
+  var activeSurface = "oled";
+
+  function drawPattern(svg, pattern, color) {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var ns = "http://www.w3.org/2000/svg";
+    function add(tag, attrs) {
+      var el = document.createElementNS(ns, tag);
+      Object.keys(attrs).forEach(function (k) { el.setAttribute(k, String(attrs[k])); });
+      svg.appendChild(el);
+    }
+    if (pattern === "Ripples") {
+      for (var i = 1; i <= 6; i++) add("circle", { cx: 290, cy: 60, r: i * 44, fill: "none", stroke: color, "stroke-width": 1.6 });
+    } else if (pattern === "Waves") {
+      for (var r = 0; r < 7; r++) {
+        var y = 26 + r * 42;
+        add("path", { d: "M0," + y + " Q90," + (y - 18) + " 180," + y + " T360," + y, fill: "none", stroke: color, "stroke-width": 1.6 });
+      }
+    } else if (pattern === "Dots") {
+      for (var dy = 20; dy < 280; dy += 36) {
+        for (var dx = 20; dx < 360; dx += 36) add("circle", { cx: dx, cy: dy, r: 2.8, fill: color });
+      }
+    } else if (pattern === "Stars") {
+      for (var s = 0; s < 18; s++) {
+        var sx = ((s * 97 + 23) % 330) + 15;
+        var sy = ((s * 67 + 17) % 250) + 15;
+        add("line", { x1: sx - 5, y1: sy, x2: sx + 5, y2: sy, stroke: color, "stroke-width": 1.6 });
+        add("line", { x1: sx, y1: sy - 5, x2: sx, y2: sy + 5, stroke: color, "stroke-width": 1.6 });
+      }
+    } else if (pattern === "Geometric" || pattern === "Prism") {
+      for (var gy = 20; gy < 280; gy += 64) {
+        for (var gx = 20; gx < 360; gx += 64) {
+          add("polygon", { points: gx + "," + (gy - 16) + " " + (gx + 16) + "," + gy + " " + gx + "," + (gy + 16) + " " + (gx - 16) + "," + gy, fill: "none", stroke: color, "stroke-width": 1.5 });
+        }
+      }
+    } else if (pattern !== "Solid") {
+      for (var c = 0; c < 9; c++) {
+        add("circle", { cx: ((c * 83 + 31) % 310) + 25, cy: ((c * 59 + 29) % 230) + 25, r: 16 + (c % 3) * 6, fill: "none", stroke: color, "stroke-width": 1.5 });
+      }
+    }
+  }
+
+  function renderStudio() {
+    var bg = activeSurface === "light" ? activeTheme.lightBg : activeSurface === "dark" ? activeTheme.darkBg : activeTheme.oledBg;
+    var inc = activeSurface === "light" ? activeTheme.lightIn : activeSurface === "dark" ? activeTheme.darkIn : activeTheme.oledIn;
+    var fg = activeSurface === "light" ? "#0F1117" : "#F3F4F8";
+    var subFg = activeSurface === "light" ? "#5A6270" : "#949BAA";
+    var chrome = activeSurface === "light" ? "rgba(255,255,255,0.85)" : "rgba(12,13,18,0.75)";
+    var inputBg = activeSurface === "light" ? "#ECEEF3" : "#1A1C24";
+
+    var screen = document.getElementById("studioScreen");
+    screen.style.background = bg;
+    document.getElementById("studioHead").style.background = chrome;
+    document.getElementById("studioCompose").style.background = chrome;
+    document.getElementById("studioThemeName").textContent = activeTheme.name;
+    document.getElementById("studioThemeName").style.color = fg;
+    document.getElementById("studioThemeSub").textContent = activeTheme.sub;
+    document.getElementById("studioThemeSub").style.color = subFg;
+    document.getElementById("studioAvatar").textContent = activeTheme.name.charAt(0);
+    document.getElementById("studioAvatar").style.background = activeTheme.grad;
+    document.getElementById("studioSend").style.background = activeTheme.grad;
+    document.getElementById("studioOut1").style.background = activeTheme.grad;
+    document.getElementById("studioOut2").style.background = activeTheme.grad;
+    document.getElementById("studioIn1").style.background = inc;
+    document.getElementById("studioIn1").style.color = fg;
+    document.getElementById("studioIn2").style.background = inc;
+    document.getElementById("studioIn2").style.color = fg;
+    document.getElementById("studioInput").style.background = inputBg;
+    document.getElementById("studioInput").style.color = subFg;
+    document.getElementById("studioPatternBadge").textContent = activeTheme.pattern;
+    drawPattern(document.getElementById("studioPattern"), activeTheme.pattern, activeTheme.accent);
+
+    // Sync hero preview subtly
+    var heroB1 = document.getElementById("heroBubble1");
+    var heroB2 = document.getElementById("heroBubble2");
+    var heroAv = document.getElementById("heroAvatar");
+    var heroMic = document.getElementById("heroMic");
+    if (heroB1) heroB1.style.background = activeTheme.grad;
+    if (heroB2) heroB2.style.background = activeTheme.grad;
+    if (heroAv) heroAv.style.background = activeTheme.grad;
+    if (heroMic) heroMic.style.background = activeTheme.grad;
+
+    Array.prototype.forEach.call(grid.children, function (el, idx) {
+      var t = THEMES[idx];
+      var isAct = t.id === activeTheme.id;
+      el.classList.toggle("active", isAct);
+      el.style.borderColor = isAct ? t.accent : "";
+    });
+  }
+
+  THEMES.forEach(function (t) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "theme-swatch";
+    var dot = document.createElement("span");
+    dot.className = "swatch-dot";
+    dot.style.background = t.grad;
+    var nm = document.createElement("span");
+    nm.className = "swatch-name";
+    nm.textContent = t.name;
+    btn.appendChild(dot);
+    btn.appendChild(nm);
+    btn.addEventListener("click", function () {
+      activeTheme = t;
+      renderStudio();
+    });
+    grid.appendChild(btn);
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll(".seg-btn"), function (btn) {
+    btn.addEventListener("click", function () {
+      activeSurface = btn.getAttribute("data-surface") || "oled";
+      Array.prototype.forEach.call(document.querySelectorAll(".seg-btn"), function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      renderStudio();
+    });
+  });
+
+  renderStudio();
+})();

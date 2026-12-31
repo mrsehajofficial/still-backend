@@ -41,6 +41,10 @@ func (h *Handler) SetRevoker(r SessionRevoker) {
 	h.revoker = r
 }
 
+func (h *Handler) SetPublicBaseURL(baseURL string) {
+	h.publicBaseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+}
+
 func NewHandler(
 	pool *pgxpool.Pool,
 	jwtPriv ed25519.PrivateKey,
@@ -90,14 +94,15 @@ type refreshReq struct {
 }
 
 type authResp struct {
-	AccessToken  string   `json:"access_token,omitempty"`
-	RefreshToken string   `json:"refresh_token,omitempty"`
-	ExpiresIn    int64    `json:"expires_in,omitempty"`
-	User         *UserDTO `json:"user,omitempty"`
-	DeviceID     string   `json:"device_id,omitempty"`
-	SessionID    string   `json:"session_id,omitempty"`
-	TOTPRequired bool     `json:"totp_required,omitempty"`
-	Challenge    string   `json:"challenge_token,omitempty"`
+	AccessToken        string   `json:"access_token,omitempty"`
+	RefreshToken       string   `json:"refresh_token,omitempty"`
+	ExpiresIn          int64    `json:"expires_in,omitempty"`
+	SessionExpiresAtMs int64    `json:"session_expires_at_ms,omitempty"`
+	User               *UserDTO `json:"user,omitempty"`
+	DeviceID           string   `json:"device_id,omitempty"`
+	SessionID          string   `json:"session_id,omitempty"`
+	TOTPRequired       bool     `json:"totp_required,omitempty"`
+	Challenge          string   `json:"challenge_token,omitempty"`
 }
 
 type UserDTO struct {
@@ -415,15 +420,15 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback(r.Context()) }()
 
-	var sessID, userID, deviceID, familyID string
+	var sessID, userID, deviceID, familyID, platform string
 	var expiresAt time.Time
-	var usedAt, revokedAt, deviceRevokedAt *time.Time
+	var usedAt, revokedAt, deviceRevokedAt, hardExpiresAt *time.Time
 	err = tx.QueryRow(r.Context(), `
-		SELECT s.id, s.user_id, s.device_id, s.family_id, s.expires_at, s.used_at, s.revoked_at, d.revoked_at
+		SELECT s.id, s.user_id, s.device_id, s.family_id, s.expires_at, s.used_at, s.revoked_at, s.hard_expires_at, d.revoked_at, d.platform
 		FROM sessions s
 		JOIN devices d ON d.id = s.device_id
 		WHERE s.refresh_hash = $1 FOR UPDATE OF s
-	`, hash).Scan(&sessID, &userID, &deviceID, &familyID, &expiresAt, &usedAt, &revokedAt, &deviceRevokedAt)
+	`, hash).Scan(&sessID, &userID, &deviceID, &familyID, &expiresAt, &usedAt, &revokedAt, &hardExpiresAt, &deviceRevokedAt, &platform)
 	if err != nil {
 		httputil.WriteError(w, http.StatusUnauthorized, "invalid_refresh", "invalid refresh token")
 		return
@@ -441,8 +446,9 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusUnauthorized, "refresh_reused", "session revoked due to token reuse")
 		return
 	}
-	if time.Now().After(expiresAt) {
-		httputil.WriteError(w, http.StatusUnauthorized, "refresh_expired", "refresh token expired")
+	now := time.Now()
+	if now.After(expiresAt) || (hardExpiresAt != nil && now.After(*hardExpiresAt)) {
+		httputil.WriteError(w, http.StatusUnauthorized, "session_expired", "session expired — please log in again")
 		return
 	}
 
@@ -456,11 +462,16 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusInternalServerError, "crypto_error", "token generation failed")
 		return
 	}
+	nextRefreshExp, nextAccessTTL, ok := capSessionTTLs(now, h.refreshTTL, h.accessTTL, hardExpiresAt, platform)
+	if !ok {
+		httputil.WriteError(w, http.StatusUnauthorized, "session_expired", "session expired — please log in again")
+		return
+	}
 	newSessID := uuid.NewString()
 	_, err = tx.Exec(r.Context(), `
-		INSERT INTO sessions (id, user_id, device_id, family_id, refresh_hash, expires_at, user_agent)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, newSessID, userID, deviceID, familyID, newHash, time.Now().Add(h.refreshTTL), r.UserAgent())
+		INSERT INTO sessions (id, user_id, device_id, family_id, refresh_hash, expires_at, hard_expires_at, user_agent)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	`, newSessID, userID, deviceID, familyID, newHash, nextRefreshExp, hardExpiresAt, r.UserAgent())
 	if err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "failed to store rotated token")
 		return
@@ -472,7 +483,7 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 		DeviceID:  deviceID,
 		SessionID: newSessID,
 		Kind:      "access",
-	}, h.accessTTL, time.Now())
+	}, nextAccessTTL, now)
 	if err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, "token_error", "access signing failed")
 		return
@@ -481,12 +492,17 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "commit failed")
 		return
 	}
+	var sessionExpMs int64
+	if hardExpiresAt != nil {
+		sessionExpMs = hardExpiresAt.UnixMilli()
+	}
 	httputil.WriteJSON(w, http.StatusOK, authResp{
-		AccessToken:  access,
-		RefreshToken: newRaw,
-		ExpiresIn:    int64(h.accessTTL.Seconds()),
-		DeviceID:     deviceID,
-		SessionID:    newSessID,
+		AccessToken:        access,
+		RefreshToken:       newRaw,
+		ExpiresIn:          int64(nextAccessTTL.Seconds()),
+		SessionExpiresAtMs: sessionExpMs,
+		DeviceID:           deviceID,
+		SessionID:          newSessID,
 	})
 }
 
@@ -529,7 +545,8 @@ func (h *Handler) ListSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := h.pool.Query(r.Context(), `
-		SELECT d.id, d.device_name, d.platform, d.last_active_at, d.created_at
+		SELECT d.id, d.device_name, d.platform, d.last_active_at, d.created_at,
+		       (SELECT MAX(s.hard_expires_at) FROM sessions s WHERE s.device_id = d.id AND s.revoked_at IS NULL)
 		FROM devices d
 		WHERE d.user_id = $1 AND d.revoked_at IS NULL
 		ORDER BY d.last_active_at DESC
@@ -546,17 +563,25 @@ func (h *Handler) ListSessions(w http.ResponseWriter, r *http.Request) {
 		Platform     string `json:"platform"`
 		LastActiveMs int64  `json:"last_active_ms"`
 		CreatedMs    int64  `json:"created_ms"`
+		ExpiresAtMs  int64  `json:"expires_at_ms,omitempty"`
 		Current      bool   `json:"current"`
 	}
 	items := make([]sessionItem, 0)
 	for rows.Next() {
 		var s sessionItem
 		var lastActive, created time.Time
-		if err := rows.Scan(&s.DeviceID, &s.DeviceName, &s.Platform, &lastActive, &created); err != nil {
+		var hardExp *time.Time
+		if err := rows.Scan(&s.DeviceID, &s.DeviceName, &s.Platform, &lastActive, &created, &hardExp); err != nil {
+			continue
+		}
+		if hardExp != nil && time.Now().After(*hardExp) {
 			continue
 		}
 		s.LastActiveMs = lastActive.UnixMilli()
 		s.CreatedMs = created.UnixMilli()
+		if hardExp != nil {
+			s.ExpiresAtMs = hardExp.UnixMilli()
+		}
 		s.Current = s.DeviceID == claims.DeviceID
 		items = append(items, s)
 	}
@@ -778,6 +803,14 @@ func (h *Handler) RegisterFCMToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) issueSessionTx(ctx context.Context, tx pgx.Tx, userID, deviceName, platform, userAgent string) (authResp, error) {
+	var hardTTL time.Duration
+	if platform == "web" {
+		hardTTL = WebSessionDuration
+	}
+	return h.issueSessionTxWithCap(ctx, tx, userID, deviceName, platform, userAgent, hardTTL)
+}
+
+func (h *Handler) issueSessionTxWithCap(ctx context.Context, tx pgx.Tx, userID, deviceName, platform, userAgent string, hardTTL time.Duration) (authResp, error) {
 	deviceID := uuid.NewString()
 	sessID := uuid.NewString()
 	familyID := uuid.NewString()
@@ -791,10 +824,24 @@ func (h *Handler) issueSessionTx(ctx context.Context, tx pgx.Tx, userID, deviceN
 	if err != nil {
 		return authResp{}, err
 	}
+	now := time.Now()
+	refreshExp := now.Add(h.refreshTTL)
+	accessTTL := h.accessTTL
+	var hardExp *time.Time
+	if hardTTL > 0 {
+		exp := now.Add(hardTTL)
+		hardExp = &exp
+		if exp.Before(refreshExp) {
+			refreshExp = exp
+		}
+		if hardTTL < accessTTL {
+			accessTTL = hardTTL
+		}
+	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO sessions (id, user_id, device_id, family_id, refresh_hash, expires_at, user_agent)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, sessID, userID, deviceID, familyID, refreshHash, time.Now().Add(h.refreshTTL), userAgent); err != nil {
+		INSERT INTO sessions (id, user_id, device_id, family_id, refresh_hash, expires_at, hard_expires_at, user_agent)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	`, sessID, userID, deviceID, familyID, refreshHash, refreshExp, hardExp, userAgent); err != nil {
 		return authResp{}, err
 	}
 	access, err := SignJWT(h.jwtPriv, Claims{
@@ -802,15 +849,20 @@ func (h *Handler) issueSessionTx(ctx context.Context, tx pgx.Tx, userID, deviceN
 		DeviceID:  deviceID,
 		SessionID: sessID,
 		Kind:      "access",
-	}, h.accessTTL, time.Now())
+	}, accessTTL, now)
 	if err != nil {
 		return authResp{}, err
 	}
+	var sessionExpMs int64
+	if hardExp != nil {
+		sessionExpMs = hardExp.UnixMilli()
+	}
 	return authResp{
-		AccessToken:  access,
-		RefreshToken: rawRefresh,
-		ExpiresIn:    int64(h.accessTTL.Seconds()),
-		DeviceID:     deviceID,
-		SessionID:    sessID,
+		AccessToken:        access,
+		RefreshToken:       rawRefresh,
+		ExpiresIn:          int64(accessTTL.Seconds()),
+		SessionExpiresAtMs: sessionExpMs,
+		DeviceID:           deviceID,
+		SessionID:          sessID,
 	}, nil
 }

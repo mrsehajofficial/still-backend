@@ -6,8 +6,10 @@ func writeHTMLPage(w http.ResponseWriter, title, body string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + title + ` — Still</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:40px auto;padding:0 20px;line-height:1.65;color:#111;background:#fafafa}h1,h2{color:#0b0b0c}a{color:#5b5ce6}code{background:#eee;padding:2px 6px;border-radius:4px}.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px;margin:16px 0}</style></head><body>` + body + `</body></html>`))
+	_, _ = w.Write([]byte(`<!DOCTYPE html><html lang="en" data-theme="oled"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>` + title + ` — Still</title><link rel="stylesheet" href="/styles.css"></head><body><header class="nav"><div class="container nav-inner"><a class="brand" href="/"><span class="logo-mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.2" stroke="rgba(255,255,255,0.6)" stroke-width="1.8"/><circle cx="12" cy="12" r="3.4" fill="#fff"/></svg></span><span>Still</span></a><div class="nav-actions"><a class="btn btn-secondary btn-sm" href="/">Home</a><a class="btn btn-primary btn-sm" href="/web">Web Connect</a></div></div></header><main class="container-narrow legal-article">` + body + `</main><footer class="footer"><div class="container footer-inner"><div><strong>Still</strong> · <code>com.still.app</code></div><div class="footer-links"><a href="/web">Web Connect</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/account-deletion">Account Deletion</a><a href="/support">Support</a></div></div></footer></body></html>`))
 }
 
 func registerLegalRoutes(r interface {

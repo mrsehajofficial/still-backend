@@ -31,6 +31,7 @@ func (v *PGSessionValidator) IsSessionActive(ctx context.Context, userID, device
 			  AND s.revoked_at IS NULL
 			  AND d.revoked_at IS NULL
 			  AND s.expires_at > now()
+			  AND (s.hard_expires_at IS NULL OR s.hard_expires_at > now())
 		)
 	`, sessionID, userID, deviceID).Scan(&ok)
 	return ok, err

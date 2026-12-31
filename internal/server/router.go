@@ -22,6 +22,7 @@ import (
 	"github.com/stillapp/still/backend/internal/ratelimit"
 	"github.com/stillapp/still/backend/internal/realtime"
 	"github.com/stillapp/still/backend/internal/users"
+	"github.com/stillapp/still/backend/internal/web"
 )
 
 type Dependencies struct {
@@ -63,7 +64,8 @@ func NewRouter(d Dependencies) http.Handler {
 		httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
 
-	// Public legal, privacy, support & Play Store external account deletion pages.
+	// Public showcase website, QR Web Connect portal, and legal/support pages.
+	web.RegisterRoutes(r)
 	registerLegalRoutes(r)
 
 	validator := auth.NewPGSessionValidator(d.Pool)
@@ -77,6 +79,7 @@ func NewRouter(d Dependencies) http.Handler {
 
 	authH := auth.NewHandler(d.Pool, d.Cfg.JWTPrivateKey, d.Cfg.JWTPublicKey, d.Cfg.TOTPEncKey,
 		d.Cfg.AccessTokenTTL, d.Cfg.RefreshTokenTTL, d.Limiter, d.Metrics)
+	authH.SetPublicBaseURL(d.Cfg.PublicBaseURL)
 	if d.Hub != nil {
 		authH.SetRevoker(d.Hub)
 	}
@@ -117,6 +120,8 @@ func NewRouter(d Dependencies) http.Handler {
 		ar.Post("/email/verify/confirm", authH.ConfirmEmailVerify)
 		ar.Post("/password/reset/request", authH.RequestPasswordReset)
 		ar.Post("/password/reset/confirm", authH.ConfirmPasswordReset)
+		ar.Post("/qr/start", authH.StartQRLogin)
+		ar.Get("/qr/status", authH.PollQRLogin)
 	})
 
 	r.Group(func(pr chi.Router) {
@@ -131,6 +136,8 @@ func NewRouter(d Dependencies) http.Handler {
 		pr.Post("/v1/auth/totp/disable", authH.DisableTOTP)
 		pr.Get("/v1/auth/sessions", authH.ListSessions)
 		pr.Delete("/v1/auth/sessions/{deviceId}", authH.RevokeSession)
+		pr.Post("/v1/auth/qr/preview", authH.PreviewQRLogin)
+		pr.Post("/v1/auth/qr/approve", authH.ApproveQRLogin)
 		pr.Put("/v1/devices/fcm", authH.RegisterFCMToken)
 
 		pr.Get("/v1/me", usersH.GetMe)

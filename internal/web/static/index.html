@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="oled">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Still is a distraction-free, end-to-end encrypted messaging app for friends and family. Zero Reels, zero feeds, zero ads.">
+  <title>Still — Calm, Encrypted Messaging</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <span class="logo-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="8.2" stroke="rgba(255,255,255,0.6)" stroke-width="1.8"/>
+            <circle cx="12" cy="12" r="3.4" fill="#fff"/>
+          </svg>
+        </span>
+        <span>Still</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#themes">Themes</a>
+        <a href="#security">Security</a>
+        <a href="#status">Status</a>
+      </nav>
+      <div class="nav-actions">
+        <button id="themeToggleBtn" class="btn btn-ghost" type="button" aria-label="Toggle OLED or light mode">Light</button>
+        <a class="btn btn-primary btn-sm" href="/web">Web Connect</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="container hero-grid">
+        <div>
+          <span class="pill" id="livePill">
+            <span class="dot" id="liveDot"></span>
+            <span id="liveText" class="tnum">Checking still.publicvm.com…</span>
+          </span>
+          <h1>Stay close.<br><span class="gradient-text">Drop the scroll.</span></h1>
+          <p class="hero-sub">
+            Still keeps just the part of social media that matters: private chats, voice notes, encrypted files, custom themes, and direct calling — with zero Reels, zero feeds, and zero ads.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="/web">Connect Browser (QR)</a>
+            <a class="btn btn-secondary btn-lg" href="#status">See v1.5.1 Release</a>
+          </div>
+          <div class="hero-stats">
+            <div><div class="stat-val">0</div><div class="stat-lbl">Reels, feeds, or ads</div></div>
+            <div><div class="stat-val">PQXDH</div><div class="stat-lbl">X25519 + ML-KEM-1024</div></div>
+            <div><div class="stat-val">20</div><div class="stat-lbl">Hand-tuned chat themes</div></div>
+            <div><div class="stat-val">3 hr</div><div class="stat-lbl">Browser session limit</div></div>
+          </div>
+        </div>
+
+        <div class="device-frame" aria-label="Preview of a Still encrypted chat">
+          <div class="device-screen" id="heroScreen">
+            <div class="chat-head">
+              <div class="chat-head-left">
+                <span class="avatar" id="heroAvatar">S</span>
+                <div>
+                  <div class="chat-name">Sehaj</div>
+                  <div class="chat-meta">PQXDH encrypted · Active now</div>
+                </div>
+              </div>
+              <span class="pill" style="padding:4px 9px;font-size:11px;border-color:rgba(255,255,255,0.12);background:rgba(255,255,255,0.05);color:#cbd5e1;">E2EE</span>
+            </div>
+            <div class="chat-body">
+              <div class="bubble bubble-in">Uninstalled Instagram for a year. Still actually feels quiet.</div>
+              <div class="bubble bubble-out" id="heroBubble1">Same. No accidental hour lost to Reels just to reply to a friend.<div class="bubble-time">21:38 ✓✓</div></div>
+              <div class="bubble bubble-in">Want to jump on a quick voice call later?</div>
+              <div class="reaction-chip">❤️ 1</div>
+              <div class="bubble bubble-out" id="heroBubble2">Yep — ping me anytime.<div class="bubble-time">21:39 ✓✓</div></div>
+            </div>
+            <div class="chat-compose">
+              <div class="chat-compose-pill">Message Sehaj…</div>
+              <span class="avatar" id="heroMic" style="width:32px;height:32px;font-size:13px;">↑</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-eyebrow">Built for focus</div>
+        <h2>Everything you used DMs for. Nothing you didn't.</h2>
+        <p class="section-desc">Designed for Android phones, tablets, Googlebooks, and short-lived QR-paired browser sessions.</p>
+        <div class="grid-3">
+          <article class="card card-hover">
+            <span class="icon-box" aria-hidden="true">💬</span>
+            <h3>Real-time Private Chat</h3>
+            <p>Binary Protobuf WebSocket transport with typing indicators, replies, edits, unsend, read receipts, encrypted reactions, and offline outbox retry.</p>
+          </article>
+          <article class="card card-hover">
+            <span class="icon-box" aria-hidden="true">📎</span>
+            <h3>Encrypted Files &amp; Voice</h3>
+            <p>Photos, PDFs, documents, and voice notes are encrypted chunk-by-chunk with streaming AES-256-GCM before upload, with SHA-256 verification on download.</p>
+          </article>
+          <article class="card card-hover">
+            <span class="icon-box" aria-hidden="true">📞</span>
+            <h3>Voice &amp; Video Calls</h3>
+            <p>1:1 WebRTC calling with incoming call banners, lockscreen full-screen alerts, and Picture-in-Picture support. TURN relay deployment is tracked for launch.</p>
+          </article>
+          <article class="card card-hover">
+            <span class="icon-box" aria-hidden="true">🖥️</span>
+            <h3>Adaptive Desktop UI</h3>
+            <p>Two- and three-pane Compose layout built for foldables, tablets, and Googlebooks with keyboard shortcuts (Ctrl+K, Ctrl+N, F1) and pop-out windows.</p>
+          </article>
+          <article class="card card-hover">
+            <span class="icon-box" aria-hidden="true">📱</span>
+            <h3>QR Web Connect (3 hr)</h3>
+            <p>Pair your browser directly via QR code or pairing code from your phone. Every browser session expires strictly after 3 hours and requires a fresh scan.</p>
+          </article>
+          <article class="card card-hover">
+            <span class="icon-box" aria-hidden="true">🔕</span>
+            <h3>Calm Controls</h3>
+            <p>Private-by-default accounts, quiet hours, hidden notification previews, optional biometric lock, TOTP 2FA, and zero engagement algorithms.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="themes" class="section">
+      <div class="container">
+        <div class="section-eyebrow">Theme Studio</div>
+        <h2>All 20 Still chat themes, live.</h2>
+        <p class="section-desc">Try the exact palettes shipped inside the Still Android app across OLED, Dark, and Light surfaces.</p>
+        <div class="studio">
+          <div>
+            <div class="segmented" role="tablist" aria-label="Surface mode">
+              <button class="seg-btn active" type="button" data-surface="oled">OLED</button>
+              <button class="seg-btn" type="button" data-surface="dark">Dark</button>
+              <button class="seg-btn" type="button" data-surface="light">Light</button>
+            </div>
+            <div class="theme-grid" id="themeGrid"></div>
+          </div>
+          <div class="device-frame" style="margin:0 auto;">
+            <div class="device-screen" id="studioScreen">
+              <div class="chat-head" id="studioHead">
+                <div class="chat-head-left">
+                  <span class="avatar" id="studioAvatar">C</span>
+                  <div>
+                    <div class="chat-name" id="studioThemeName">Classic</div>
+                    <div class="chat-meta" id="studioThemeSub">Blue &amp; iris gradient</div>
+                  </div>
+                </div>
+                <span class="pill" style="padding:4px 9px;font-size:11px;" id="studioPatternBadge">Solid</span>
+              </div>
+              <div class="chat-body" id="studioBody">
+                <svg class="chat-pattern" id="studioPattern" viewBox="0 0 360 280" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <div class="bubble bubble-in" id="studioIn1">Which theme should we use for the weekend chat?</div>
+                <div class="bubble bubble-out" id="studioOut1">Try switching the swatches on the left — themes sync per conversation.<div class="bubble-time">20:42 ✓✓</div></div>
+                <div class="bubble bubble-in" id="studioIn2">OLED black looks super clean on mobile.</div>
+                <div class="bubble bubble-out" id="studioOut2">Zero clutter, just friends.<div class="bubble-time">20:43 ✓✓</div></div>
+              </div>
+              <div class="chat-compose" id="studioCompose">
+                <div class="chat-compose-pill" id="studioInput">Message…</div>
+                <span class="avatar" id="studioSend" style="width:32px;height:32px;font-size:13px;">↑</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="security" class="section">
+      <div class="container">
+        <div class="section-eyebrow">Security Architecture</div>
+        <h2>Private by design — honest about every boundary.</h2>
+        <p class="section-desc">Still uses real post-quantum Signal cryptography in v1.5.0+ and clearly separates what is live today from what still awaits external audit.</p>
+        <div class="grid-2">
+          <div class="card">
+            <h3>What is live right now</h3>
+            <ul class="list-clean">
+              <li><span>•</span><span><strong>PQXDH + Double Ratchet:</strong> Per-device X25519 + ML-KEM-1024 ciphertexts (<code>libsignal-android 0.110.0</code>) with zero plaintext fallback over the wire.</span></li>
+              <li><span>•</span><span><strong>Encrypted at rest:</strong> Room v2 stores Signal keys, sessions, and outbound queue payloads inside Tink AES-256-GCM envelopes.</span></li>
+              <li><span>•</span><span><strong>Identity change alerts:</strong> Key changes pause sending and raise an alert until you verify the 60-digit safety number.</span></li>
+              <li><span>•</span><span><strong>Hard session controls:</strong> Ed25519 JWTs, rotating refresh tokens with reuse detection, server-enforced revocation, TOTP 2FA, and strict 3-hour Web Connect expiry.</span></li>
+              <li><span>•</span><span><strong>Strict browser boundary:</strong> Web Connect never receives decrypted message plaintext; it manages conversations, themes, friends, calls, and sessions securely.</span></li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>Still open before public launch</h3>
+            <ul class="list-clean">
+              <li><span>•</span><span><strong>Independent crypto audit:</strong> Not yet externally audited — treat v1.5.1 as pre-launch testing until formal review completes.</span></li>
+              <li><span>•</span><span><strong>Coturn TURN relay:</strong> Needed for dependable calling across restrictive carrier NATs and corporate firewalls.</span></li>
+              <li><span>•</span><span><strong>Operations &amp; DR:</strong> Automated encrypted backups, restore drills, firewall lockdown, and uptime alerting are queued on the VPS.</span></li>
+              <li><span>•</span><span><strong>Google Play release:</strong> Permanent upload keystore, signed AAB, Play Billing activation for Still Plus, and store listing review remain open.</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="status" class="section">
+      <div class="container">
+        <div class="section-eyebrow">Current Milestone</div>
+        <h2>Still v1.5.1 · Pre-launch Build</h2>
+        <p class="section-desc">Running live on <code>still.publicvm.com</code> with PostgreSQL, Redis, Firebase push wake-ups, and hardened Caddy TLS.</p>
+        <div class="grid-3">
+          <div class="card">
+            <span class="release-badge">Live · v1.5.0</span>
+            <h3>Real E2EE &amp; Account Controls</h3>
+            <p>Signal PQXDH encryption, encrypted reactions, outbox recovery, older-history sync, Change Password, Disable 2FA, Delete Account, and Abuse Reporting.</p>
+          </div>
+          <div class="card">
+            <span class="release-badge">New · v1.5.1</span>
+            <h3>Low-Latency Send Fixes</h3>
+            <p>Moved network I/O out of <code>cryptoMutex</code>, added in-memory Signal store caches, prioritized instant sends, skipped dead pre-v1.5.0 devices, and fixed 401 key-upload refresh.</p>
+          </div>
+          <div class="card">
+            <span class="release-badge">New · Web</span>
+            <h3>Showcase &amp; QR Web Connect</h3>
+            <p>Full website on this same domain with live 20-theme studio, camera-scannable QR login, pairing code fallback, and server-enforced 3-hour browser sessions.</p>
+          </div>
+        </div>
+        <div style="margin-top:26px;display:flex;flex-wrap:wrap;gap:12px;">
+          <a class="btn btn-primary" href="/web">Open Web Connect</a>
+          <a class="btn btn-secondary" href="/privacy">Privacy Policy</a>
+          <a class="btn btn-secondary" href="/account-deletion">Account Deletion</a>
+          <a class="btn btn-secondary" href="/support">Support</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div><strong>Still</strong> · <code>com.still.app</code> · Stay connected, minus the scroll.</div>
+      <div class="footer-links">
+        <a href="/web">Web Connect</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="/account-deletion">Account Deletion</a>
+        <a href="/support">Support</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
