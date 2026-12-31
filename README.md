@@ -31,6 +31,10 @@ Low-latency Go backend for **Still** — distraction-free, Instagram-DM-inspired
 | `STILL_S3_REGION` | Region (`auto` for Cloudflare R2) |
 | `STILL_S3_ACCESS_KEY` | S3/R2 API access key ID |
 | `STILL_S3_SECRET_KEY` | S3/R2 API secret access key |
+| `MAILCORE_API_URL` | MailCore send endpoint (default `https://mail.still.publicvm.com/api/v1/send`) |
+| `MAILCORE_API_KEY` | Scoped `mp_live_...` MailCore API key (**backend only**, never ship in app) |
+| `MAILCORE_FROM` | Scoped sender alias (default `verify@still.publicvm.com`) |
+| `OTP_HMAC_SECRET` | Random 64-hex secret for HMAC-SHA256 email OTP hashes |
 
 *(For quick local testing only, set `STILL_DEV_MODE=true` to auto-generate ephemeral dev keys.)*
 

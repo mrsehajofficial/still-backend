@@ -80,6 +80,7 @@ func NewRouter(d Dependencies) http.Handler {
 	authH := auth.NewHandler(d.Pool, d.Cfg.JWTPrivateKey, d.Cfg.JWTPublicKey, d.Cfg.TOTPEncKey,
 		d.Cfg.AccessTokenTTL, d.Cfg.RefreshTokenTTL, d.Limiter, d.Metrics)
 	authH.SetPublicBaseURL(d.Cfg.PublicBaseURL)
+	authH.SetOTPConfig(d.Cfg.OTPHMACSecret, d.Cfg.RequireEmailVerification)
 	if d.Hub != nil {
 		authH.SetRevoker(d.Hub)
 	}
@@ -114,6 +115,8 @@ func NewRouter(d Dependencies) http.Handler {
 
 	r.Route("/v1/auth", func(ar chi.Router) {
 		ar.Post("/register", authH.Register)
+		ar.Post("/register/verify", authH.VerifyRegistration)
+		ar.Post("/register/resend", authH.ResendRegistrationOTP)
 		ar.Post("/login", authH.Login)
 		ar.Post("/totp/verify", authH.VerifyTOTPChallenge)
 		ar.Post("/refresh", authH.Refresh)

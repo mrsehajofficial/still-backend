@@ -56,6 +56,9 @@ func (h *Handler) RequestEmailVerify(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteJSON(w, http.StatusOK, map[string]bool{"already_verified": true})
 		return
 	}
+	if !h.checkOTPSendLimits(w, r, email) {
+		return
+	}
 	raw, hash, err := generateOpaqueToken()
 	if err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, "crypto_error", "failed to generate token")
@@ -69,9 +72,8 @@ func (h *Handler) RequestEmailVerify(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "failed to create verification token")
 		return
 	}
-	body := fmt.Sprintf("Verify your Still email address.\n\nCode: %s\n\nThis code expires in 24 hours. If you did not create a Still account, ignore this email.", raw)
-	if err := h.mailer.Send(email, "Verify your Still email", body); err != nil {
-		httputil.WriteError(w, http.StatusBadGateway, "mail_error", "failed to send verification email")
+	if err := h.sendOTPEmail(email, "Verify your Still email", "Verify your Still email address.", raw, "This code expires in 24 hours."); err != nil {
+		h.handleMailSendError(w, err)
 		return
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]bool{"sent": true})
@@ -95,13 +97,20 @@ func (h *Handler) ConfirmEmailVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback(r.Context()) }()
 	var tokenID, userID string
+	var failedAttempts int
 	err = tx.QueryRow(r.Context(), `
-		SELECT id, user_id FROM email_tokens
+		SELECT id, user_id, failed_attempts FROM email_tokens
 		WHERE token_hash = $1 AND purpose = 'verify_email' AND used_at IS NULL AND expires_at > now()
 		FOR UPDATE
-	`, hashToken(req.Token)).Scan(&tokenID, &userID)
+	`, hashToken(req.Token)).Scan(&tokenID, &userID, &failedAttempts)
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, "invalid_token", "verification code is invalid or expired")
+		return
+	}
+	if failedAttempts >= otpMaxAttempts {
+		_, _ = tx.Exec(r.Context(), `UPDATE email_tokens SET used_at = now() WHERE id = $1`, tokenID)
+		_ = tx.Commit(r.Context())
+		httputil.WriteError(w, http.StatusBadRequest, "invalid_token", "verification code expired — request a new one")
 		return
 	}
 	_, _ = tx.Exec(r.Context(), `UPDATE email_tokens SET used_at = now() WHERE id = $1`, tokenID)

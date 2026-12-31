@@ -33,8 +33,10 @@ type Handler struct {
 	limiter         *ratelimit.Limiter
 	metrics         *observability.Metrics
 	revoker         SessionRevoker
-	mailer          mailer.Sender
-	publicBaseURL   string
+	mailer             mailer.Sender
+	publicBaseURL      string
+	otpSecret          []byte
+	requireEmailVerify bool
 }
 
 func (h *Handler) SetRevoker(r SessionRevoker) {
@@ -73,6 +75,7 @@ type registerReq struct {
 	DisplayName string `json:"display_name"`
 	DeviceName  string `json:"device_name"`
 	Platform    string `json:"platform"`
+	Website     string `json:"website"` // Honeypot field (must stay empty)
 }
 
 type loginReq struct {
@@ -160,15 +163,24 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, "bad_json", "invalid request body")
 		return
 	}
-	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if strings.TrimSpace(req.Website) != "" {
+		// Silently drop honeypot-triggered bot submissions.
+		httputil.WriteJSON(w, http.StatusAccepted, map[string]any{
+			"verification_required": true,
+			"email":                 strings.ToLower(strings.TrimSpace(req.Email)),
+			"message":               genericOTPMsg,
+		})
+		return
+	}
+	email, eErr := validateEmailInput(req.Email)
 	username := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(req.Username), "@"))
 	displayName := strings.TrimSpace(req.DisplayName)
 	deviceName := strings.TrimSpace(req.DeviceName)
 	if deviceName == "" {
 		deviceName = "Android Device"
 	}
-	if !emailRe.MatchString(email) {
-		httputil.WriteError(w, http.StatusBadRequest, "invalid_email", "please provide a valid email address")
+	if eErr != nil {
+		httputil.WriteError(w, http.StatusBadRequest, "invalid_email", eErr.Error())
 		return
 	}
 	if !usernameRe.MatchString(username) {
@@ -182,6 +194,61 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	pwHash, err := HashPassword(req.Password)
 	if err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, "weak_password", err.Error())
+		return
+	}
+
+	if h.shouldRequireEmailVerification() {
+		if !h.checkOTPSendLimits(w, r, email) {
+			return
+		}
+		var usernameTaken bool
+		_ = h.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM users WHERE username = $1)`, username).Scan(&usernameTaken)
+		if usernameTaken {
+			httputil.WriteError(w, http.StatusConflict, "username_taken", "that username is already taken")
+			return
+		}
+		var emailExists bool
+		_ = h.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM users WHERE email = $1)`, email).Scan(&emailExists)
+		if emailExists {
+			// Anti-enumeration: match normal response without overwriting or emailing the existing account.
+			httputil.WriteJSON(w, http.StatusAccepted, map[string]any{
+				"verification_required": true,
+				"email":                 email,
+				"message":               genericOTPMsg,
+			})
+			return
+		}
+		code, gErr := generateSixDigitOTP()
+		if gErr != nil {
+			httputil.WriteError(w, http.StatusInternalServerError, "crypto_error", "failed to generate verification code")
+			return
+		}
+		otpHash := h.computeOTPHMAC("register_verify", email, code)
+		if _, err := h.pool.Exec(r.Context(), `
+			INSERT INTO pending_registrations (email, username, display_name, password_hash, otp_hash, expires_at, failed_attempts)
+			VALUES ($1, $2, $3, $4, $5, $6, 0)
+			ON CONFLICT (email) DO UPDATE SET
+				username = EXCLUDED.username,
+				display_name = EXCLUDED.display_name,
+				password_hash = EXCLUDED.password_hash,
+				otp_hash = EXCLUDED.otp_hash,
+				expires_at = EXCLUDED.expires_at,
+				failed_attempts = 0,
+				updated_at = now()
+		`, email, username, displayName, pwHash, otpHash, time.Now().Add(otpTTL)); err != nil {
+			httputil.WriteError(w, http.StatusInternalServerError, "db_error", "failed to stage registration")
+			return
+		}
+		if mErr := h.sendOTPEmail(email, "Your Still verification code", "Confirm your email to finish creating your Still account.", code, "This code expires in 15 minutes."); mErr != nil {
+			_, _ = h.pool.Exec(r.Context(), `DELETE FROM pending_registrations WHERE email = $1`, email)
+			h.handleMailSendError(w, mErr)
+			return
+		}
+		httputil.WriteJSON(w, http.StatusAccepted, map[string]any{
+			"verification_required": true,
+			"email":                 email,
+			"message":               genericOTPMsg,
+		})
 		return
 	}
 

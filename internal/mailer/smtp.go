@@ -48,9 +48,17 @@ func (s *SMTPSender) Send(to, subject, body string) error {
 		}
 		return fmt.Errorf("smtp not configured")
 	}
+	cleanTo, err := ValidateSingleRecipient(to)
+	if err != nil {
+		return err
+	}
+	cleanSubject, err := ValidateSubject(subject)
+	if err != nil {
+		return err
+	}
 	addr := s.host + ":" + s.port
 	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s\r\n",
-		s.from, to, subject, body)
+		s.from, cleanTo, cleanSubject, body)
 	var auth smtp.Auth
 	if s.user != "" {
 		auth = smtp.PlainAuth("", s.user, s.pass, s.host)
@@ -73,7 +81,7 @@ func (s *SMTPSender) Send(to, subject, body string) error {
 		if err := client.Mail(s.from); err != nil {
 			return err
 		}
-		if err := client.Rcpt(to); err != nil {
+		if err := client.Rcpt(cleanTo); err != nil {
 			return err
 		}
 		w, err := client.Data()
@@ -85,5 +93,5 @@ func (s *SMTPSender) Send(to, subject, body string) error {
 		}
 		return w.Close()
 	}
-	return smtp.SendMail(addr, auth, s.from, []string{to}, []byte(msg))
+	return smtp.SendMail(addr, auth, s.from, []string{cleanTo}, []byte(msg))
 }

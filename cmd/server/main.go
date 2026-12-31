@@ -129,11 +129,18 @@ func main() {
 	}
 	cleanupWorker.Start(ctx)
 
-	mailSender := mailer.NewSMTPSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPass, cfg.SMTPFrom, log)
-	if mailSender.Enabled() {
-		log.Info("smtp_mailer_enabled", "host", cfg.SMTPHost)
+	var mailSender mailer.Sender
+	if cfg.MailCoreAPIKey != "" {
+		mailSender = mailer.NewMailCoreSender(cfg.MailCoreAPIURL, cfg.MailCoreAPIKey, cfg.MailCoreFrom, log)
+		log.Info("mailcore_mailer_enabled", "from", cfg.MailCoreFrom, "require_verify", cfg.RequireEmailVerification)
 	} else {
-		log.Info("smtp_mailer_disabled_no_host")
+		smtpSender := mailer.NewSMTPSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPass, cfg.SMTPFrom, log)
+		mailSender = smtpSender
+		if smtpSender.Enabled() {
+			log.Info("smtp_mailer_enabled", "host", cfg.SMTPHost, "require_verify", cfg.RequireEmailVerification)
+		} else {
+			log.Info("mailer_disabled_no_credentials")
+		}
 	}
 
 	router := server.NewRouter(server.Dependencies{

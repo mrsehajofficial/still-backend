@@ -114,6 +114,10 @@ func (w *Worker) RunOnce(ctx context.Context) {
 			DELETE FROM qr_login_challenges
 			WHERE expires_at < now() - interval '10 minutes'
 		`)
+		r6, _ := w.pool.Exec(ctx, `
+			DELETE FROM pending_registrations
+			WHERE expires_at < now()
+		`)
 		if w.log != nil {
 			w.log.Info("cleanup_pass_complete",
 				"sessions_deleted", r1.RowsAffected(),
@@ -121,6 +125,7 @@ func (w *Worker) RunOnce(ctx context.Context) {
 				"stale_attachments_deleted", staleAttachmentsDeleted,
 				"email_tokens_deleted", r4.RowsAffected(),
 				"qr_challenges_deleted", r5.RowsAffected(),
+				"pending_regs_deleted", r6.RowsAffected(),
 			)
 		}
 	}

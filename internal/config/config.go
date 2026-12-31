@@ -2,7 +2,9 @@ package config
 
 import (
 	"crypto/ed25519"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -40,11 +42,16 @@ type Config struct {
 	FCMProjectID     string
 	FCMCredsJSON     string
 	FCMCredsFile     string
-	SMTPHost         string
-	SMTPPort         string
-	SMTPUser         string
-	SMTPPass         string
-	SMTPFrom         string
+	MailCoreAPIURL           string
+	MailCoreAPIKey           string
+	MailCoreFrom             string
+	OTPHMACSecret            []byte
+	RequireEmailVerification bool
+	SMTPHost                 string
+	SMTPPort                 string
+	SMTPUser                 string
+	SMTPPass                 string
+	SMTPFrom                 string
 	PlayPackageName  string
 	PlayCredsFile    string
 	AccessTokenTTL   time.Duration
@@ -77,11 +84,14 @@ func Load() (*Config, error) {
 		FCMProjectID:     os.Getenv("STILL_FCM_PROJECT_ID"),
 		FCMCredsJSON:     os.Getenv("STILL_FCM_CREDENTIALS_JSON"),
 		FCMCredsFile:     os.Getenv("STILL_FCM_CREDENTIALS_FILE"),
-		SMTPHost:         os.Getenv("STILL_SMTP_HOST"),
-		SMTPPort:         envOr("STILL_SMTP_PORT", "587"),
-		SMTPUser:         os.Getenv("STILL_SMTP_USER"),
-		SMTPPass:         os.Getenv("STILL_SMTP_PASS"),
-		SMTPFrom:         os.Getenv("STILL_SMTP_FROM"),
+		MailCoreAPIURL: envOrAny([]string{"STILL_MAILCORE_API_URL", "MAILCORE_API_URL"}, "https://mail.still.publicvm.com/api/v1/send"),
+		MailCoreAPIKey: envOrAny([]string{"STILL_MAILCORE_API_KEY", "MAILCORE_API_KEY"}, ""),
+		MailCoreFrom:   envOrAny([]string{"STILL_MAILCORE_FROM", "MAILCORE_FROM"}, "verify@still.publicvm.com"),
+		SMTPHost:       os.Getenv("STILL_SMTP_HOST"),
+		SMTPPort:       envOr("STILL_SMTP_PORT", "587"),
+		SMTPUser:       os.Getenv("STILL_SMTP_USER"),
+		SMTPPass:       os.Getenv("STILL_SMTP_PASS"),
+		SMTPFrom:       os.Getenv("STILL_SMTP_FROM"),
 		PlayPackageName:  envOr("STILL_PLAY_PACKAGE_NAME", "com.still.app"),
 		PlayCredsFile:    os.Getenv("STILL_PLAY_CREDENTIALS_FILE"),
 		AccessTokenTTL:   15 * time.Minute,
@@ -139,6 +149,25 @@ func Load() (*Config, error) {
 		cfg.TURNSharedSecret = "dev-only-turn-secret"
 	}
 
+	if rawOTP := envOrAny([]string{"STILL_OTP_HMAC_SECRET", "OTP_HMAC_SECRET"}, ""); rawOTP != "" {
+		cfg.OTPHMACSecret = []byte(rawOTP)
+	} else {
+		mac := hmac.New(sha256.New, cfg.TOTPEncKey)
+		mac.Write([]byte("still-email-otp-v1"))
+		cfg.OTPHMACSecret = mac.Sum(nil)
+	}
+
+	reqVerifyEnv := strings.ToLower(strings.TrimSpace(os.Getenv("STILL_REQUIRE_EMAIL_VERIFICATION")))
+	switch reqVerifyEnv {
+	case "true", "1", "yes":
+		cfg.RequireEmailVerification = true
+	case "false", "0", "no":
+		cfg.RequireEmailVerification = false
+	default:
+		// Auto-enable email OTP verification once MailCore or SMTP is configured.
+		cfg.RequireEmailVerification = cfg.MailCoreAPIKey != "" || (cfg.SMTPHost != "" && cfg.SMTPFrom != "")
+	}
+
 	return cfg, nil
 }
 
@@ -164,6 +193,15 @@ func loadKey32(envName string, devMode bool) ([]byte, error) {
 func envOr(k, fallback string) string {
 	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
 		return v
+	}
+	return fallback
+}
+
+func envOrAny(keys []string, fallback string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
 	}
 	return fallback
 }
