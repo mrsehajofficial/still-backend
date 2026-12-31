@@ -77,28 +77,6 @@
     });
   });
 
-  // Live health / RTT probe on landing page
-  var liveDot = document.getElementById("liveDot");
-  var liveText = document.getElementById("liveText");
-  if (liveText && liveDot) {
-    var t0 = performance.now();
-    fetch("/healthz", { cache: "no-store" })
-      .then(function (r) {
-        var ms = Math.max(1, Math.round(performance.now() - t0));
-        if (r.ok) {
-          liveDot.className = "dot";
-          liveText.textContent = "Live on still.publicvm.com · " + ms + " ms";
-        } else {
-          liveDot.className = "dot dot-warn";
-          liveText.textContent = "Server responded " + r.status;
-        }
-      })
-      .catch(function () {
-        liveDot.className = "dot dot-red";
-        liveText.textContent = "Unable to reach health endpoint";
-      });
-  }
-
   // Interactive 20-Theme Studio
   var grid = document.getElementById("themeGrid");
   if (!grid) return;
