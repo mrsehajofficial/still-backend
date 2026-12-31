@@ -45,3 +45,20 @@ go run ./cmd/server
 docker build -t still-backend .
 docker run -p 8080:8080 -p 9090:9090 --env-file .env still-backend
 ```
+
+## Coturn TURN Relay (Production Calling)
+
+`internal/calls/service.go` issues Coturn `use-auth-secret` HMAC-SHA1 credentials (12 h TTL) using `STILL_TURN_SHARED_SECRET`.
+
+Ready-to-use, SSRF-hardened Coturn config files live in `deploy/coturn/`:
+- `deploy/coturn/turnserver.conf` (blocks RFC1918, loopback, link-local, metadata, and multicast peer IPs; no secrets stored in git)
+- `deploy/coturn/docker-compose.coturn.yml` (`network_mode: host`, injects `--realm`, `--external-ip`, and `--static-auth-secret` from `.env`)
+
+Required firewall ports on the VPS (OS firewall and cloud panel):
+- `3478/udp` and `3478/tcp` (STUN/TURN listener)
+- `49160:49260/udp` (media relay port range)
+
+Set `STILL_TURN_URLS` on `still-api` to:
+```text
+stun:stun.l.google.com:19302,turn:<domain>:3478?transport=udp,turn:<domain>:3478?transport=tcp
+```
