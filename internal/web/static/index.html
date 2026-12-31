@@ -59,25 +59,26 @@
 
           <div class="device-frame" aria-label="Preview of a Still encrypted chat">
             <div class="device-screen" id="heroScreen">
-              <div class="chat-head">
+              <div class="chat-head" id="heroHead">
                 <div class="chat-head-left">
                   <span class="avatar" id="heroAvatar">S</span>
                   <div>
-                    <div class="chat-name">Sehaj</div>
-                    <div class="chat-meta">PQXDH encrypted · Active now</div>
+                    <div class="chat-name" id="heroName">Sehaj</div>
+                    <div class="chat-meta" id="heroMeta">PQXDH encrypted · Active now</div>
                   </div>
                 </div>
-                <span class="pill" style="padding:4px 9px;font-size:10px;"><span class="dot dot-accent"></span><span class="doto">E2EE</span></span>
+                <span class="pill" id="heroE2eePill" style="padding:4px 9px;font-size:10px;"><span class="dot dot-accent" id="heroE2eeDot"></span><span class="doto">E2EE</span></span>
               </div>
               <div class="chat-body">
-                <div class="bubble bubble-in">Uninstalled Instagram for a year. Still actually feels quiet.</div>
+                <svg class="chat-pattern" id="heroPattern" viewBox="0 0 360 280" preserveAspectRatio="none" aria-hidden="true"></svg>
+                <div class="bubble bubble-in" id="heroIn1">Uninstalled Instagram for a year. Still actually feels quiet.</div>
                 <div class="bubble bubble-out" id="heroBubble1">Same. Zero accidental hours lost to Reels just to reply.<div class="bubble-time">21:38 ✓✓</div></div>
-                <div class="bubble bubble-in">Want to jump on a quick voice call later?</div>
-                <div class="reaction-chip">❤️ 1</div>
+                <div class="bubble bubble-in" id="heroIn2">Want to jump on a quick voice call later?</div>
+                <div class="reaction-chip" id="heroReaction">❤️ 1</div>
                 <div class="bubble bubble-out" id="heroBubble2">Yep — ping me anytime.<div class="bubble-time">21:39 ✓✓</div></div>
               </div>
-              <div class="chat-compose">
-                <div class="chat-compose-pill">Message Sehaj…</div>
+              <div class="chat-compose" id="heroCompose">
+                <div class="chat-compose-pill" id="heroInput">Message Sehaj…</div>
                 <span class="avatar" id="heroMic" style="width:34px;height:34px;border-radius:999px;font-size:13px;">↑</span>
               </div>
             </div>

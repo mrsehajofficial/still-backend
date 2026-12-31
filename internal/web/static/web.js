@@ -397,6 +397,7 @@
         var av = document.createElement("span");
         av.className = "avatar";
         av.style.background = themeColor(c.theme_id);
+        av.style.color = "#FFFFFF";
         av.textContent = (title || "C").charAt(0).toUpperCase();
         var info = document.createElement("div");
         var t = document.createElement("div");
