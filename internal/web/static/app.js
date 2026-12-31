@@ -311,4 +311,286 @@
   });
 
   renderStudio();
+
+  // ---- Still Plus Interactive S-Curve & Custom Accent Studio ----
+  var ACCENTS = [
+    { name: "Default", hex: "" },
+    { name: "Signal", hex: "#FF5A5F" },
+    { name: "Amber", hex: "#E3A86F" },
+    { name: "Coral", hex: "#FF7A59" },
+    { name: "Emerald", hex: "#2DC653" },
+    { name: "Cerulean", hex: "#3B82F6" },
+    { name: "Iris", hex: "#8B5CF6" },
+    { name: "Sakura", hex: "#F472B6" },
+    { name: "Teal", hex: "#14B8A6" },
+    { name: "Gold", hex: "#F59E0B" }
+  ];
+
+  function parseHex(raw) {
+    if (!raw) return null;
+    var clean = String(raw).trim().replace(/^#/, "").toUpperCase();
+    if (!/^[0-9A-F]{6}$/.test(clean)) return null;
+    return "#" + clean;
+  }
+
+  function hexToRgb(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  function relLum(rgb) {
+    function ch(v) {
+      var s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    }
+    return 0.2126 * ch(rgb.r) + 0.7152 * ch(rgb.g) + 0.0722 * ch(rgb.b);
+  }
+
+  function contrastRatio(a, b) {
+    var l1 = relLum(a), l2 = relLum(b);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  }
+
+  function readableOnHex(hex) {
+    var rgb = hexToRgb(hex);
+    var dark = { r: 21, g: 20, b: 19 };
+    var white = { r: 255, g: 255, b: 255 };
+    return contrastRatio(rgb, dark) >= contrastRatio(rgb, white) ? "#151413" : "#FFFFFF";
+  }
+
+  var customAccent = "";
+  try { customAccent = parseHex(localStorage.getItem("still_site_accent")) || ""; } catch (_) {}
+  var sCurveOn = true;
+  var dockActiveIdx = 0;
+  var dockDragging = false;
+
+  var accentGrid = document.getElementById("accentGrid");
+  var accentHexInput = document.getElementById("accentHexInput");
+  var accentPicker = document.getElementById("accentColorPicker");
+  var scurveDesktop = document.getElementById("scurveDesktop");
+  var scurveWingPath = document.getElementById("scurveWingPath");
+  var scurveRailPath = document.getElementById("scurveRailPath");
+  var scurveFillPath = document.getElementById("scurveFillPath");
+  var scurveKnob = document.getElementById("scurveKnob");
+  var scurveOrb = document.getElementById("scurveOrb");
+  var scurveEyebrow = document.getElementById("scurveEyebrow");
+  var plusStatusLabel = document.getElementById("plusStatusLabel");
+  var dockWrap = document.getElementById("scurveDockWrap");
+  var dockBodyPath = document.getElementById("scurveDockBody");
+  var dockSpinePath = document.getElementById("scurveDockSpine");
+  var scrubPill = document.getElementById("scurveScrubPill");
+  var scrubLabel = document.getElementById("scurveScrubLabel");
+
+  function currentDefaultAccent() {
+    var fam = document.documentElement.getAttribute("data-family") || "classic";
+    var mode = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+    return (SITE_PALETTES[fam] && SITE_PALETTES[fam][mode] && SITE_PALETTES[fam][mode].accent) || "#FF5A5F";
+  }
+
+  function applyCustomAccentSite(hex) {
+    var valid = parseHex(hex);
+    customAccent = valid || "";
+    try {
+      if (customAccent) localStorage.setItem("still_site_accent", customAccent);
+      else localStorage.removeItem("still_site_accent");
+    } catch (_) {}
+
+    if (customAccent) {
+      document.documentElement.style.setProperty("--accent", customAccent);
+      document.documentElement.style.setProperty("--on-accent", readableOnHex(customAccent));
+    } else {
+      document.documentElement.style.removeProperty("--accent");
+      document.documentElement.style.removeProperty("--on-accent");
+    }
+
+    var shown = customAccent || currentDefaultAccent();
+    if (accentPicker) accentPicker.value = shown;
+    if (accentHexInput) accentHexInput.value = customAccent;
+    if (accentGrid) {
+      Array.prototype.forEach.call(accentGrid.children, function (el, i) {
+        var sw = ACCENTS[i];
+        var isAct = sw.hex ? (sw.hex === customAccent) : !customAccent;
+        el.classList.toggle("active", isAct);
+        var dot = el.querySelector(".accent-dot");
+        if (dot) dot.textContent = isAct ? "✓" : "";
+      });
+    }
+  }
+
+  // Build Dot-Play two-cubic S-curve SVG wing (matches scurveSpine.ts & StillSCurve.kt).
+  function renderDesktopSCurve() {
+    if (!scurveDesktop || !scurveWingPath) return;
+    scurveDesktop.classList.toggle("is-scurve", sCurveOn);
+    scurveDesktop.classList.toggle("is-flat", !sCurveOn);
+    if (scurveEyebrow) scurveEyebrow.textContent = sCurveOn ? "S-CURVE ON" : "FLAT MODE";
+    if (plusStatusLabel) plusStatusLabel.textContent = sCurveOn ? "S-CURVE ACTIVE" : "FLAT SIGNATURE";
+
+    if (sCurveOn) {
+      // Exact two-cubic lobe -> deep bay -> lobe out edge in 220x230 box (orb rides the carved bay).
+      scurveWingPath.setAttribute("d", "M 0 0 L 152 0 C 228 54, 78 108, 134 166 C 176 204, 198 218, 152 230 L 0 230 Z");
+      scurveRailPath.setAttribute("d", "M 158 0 C 234 54, 84 108, 140 166 C 182 204, 204 218, 158 230");
+      scurveFillPath.setAttribute("d", "M 158 0 C 234 54, 84 108, 140 166");
+      scurveKnob.setAttribute("cx", "140");
+      scurveKnob.setAttribute("cy", "166");
+      scurveKnob.style.opacity = "1";
+      scurveRailPath.style.opacity = "1";
+      scurveFillPath.style.opacity = "1";
+      if (scurveOrb) { scurveOrb.style.left = "35%"; scurveOrb.style.top = "51%"; }
+    } else {
+      scurveWingPath.setAttribute("d", "M 0 0 L 160 0 L 160 230 L 0 230 Z");
+      scurveRailPath.style.opacity = "0";
+      scurveFillPath.style.opacity = "0";
+      scurveKnob.style.opacity = "0";
+      if (scurveOrb) { scurveOrb.style.left = "34%"; scurveOrb.style.top = "52%"; }
+    }
+  }
+
+  function renderPhoneDock() {
+    if (!dockWrap || !dockBodyPath || !dockSpinePath) return;
+    dockWrap.classList.toggle("is-scurve", sCurveOn);
+    dockWrap.classList.toggle("is-flat", !sCurveOn);
+    var tabBtns = dockWrap.querySelectorAll(".scurve-dock-tab");
+    Array.prototype.forEach.call(tabBtns, function (btn, idx) {
+      btn.classList.toggle("active", idx === dockActiveIdx);
+    });
+
+    if (sCurveOn) {
+      var w = 400, h = 76, top = 24, depth = 25, half = 42, r = 24;
+      var cx = 4 + ((dockActiveIdx + 0.5) / 4) * (w - 8);
+      var lx = Math.max(12, cx - half);
+      var rx = Math.min(w - 12, cx + half);
+      var span = rx - lx;
+      var bodyD =
+        "M " + r + "," + top +
+        " L " + lx + "," + top +
+        " C " + (lx + span * 0.22) + "," + top + " " + (lx + span * 0.24) + "," + (top + depth) + " " + cx + "," + (top + depth) +
+        " C " + (rx - span * 0.24) + "," + (top + depth) + " " + (rx - span * 0.22) + "," + top + " " + rx + "," + top +
+        " L " + (w - r) + "," + top +
+        " Q " + w + "," + top + " " + w + "," + (top + r) +
+        " L " + w + "," + (h - r) +
+        " Q " + w + "," + h + " " + (w - r) + "," + h +
+        " L " + r + "," + h +
+        " Q 0," + h + " 0," + (h - r) +
+        " L 0," + (top + r) +
+        " Q 0," + top + " " + r + "," + top + " Z";
+      var spineD =
+        "M " + (lx + span * 0.04) + "," + (top + 0.5) +
+        " C " + (lx + span * 0.24) + "," + (top + 0.5) + " " + (lx + span * 0.24) + "," + (top + depth + 0.5) + " " + cx + "," + (top + depth + 0.5) +
+        " C " + (rx - span * 0.24) + "," + (top + depth + 0.5) + " " + (rx - span * 0.24) + "," + (top + 0.5) + " " + (rx - span * 0.04) + "," + (top + 0.5);
+      dockBodyPath.setAttribute("d", bodyD);
+      dockSpinePath.setAttribute("d", spineD);
+      dockSpinePath.style.opacity = "1";
+    } else {
+      dockBodyPath.setAttribute("d", "M 27,22 L 373,22 Q 400,22 400,49 Q 400,76 373,76 L 27,76 Q 0,76 0,49 Q 0,22 27,22 Z");
+      dockSpinePath.style.opacity = "0";
+    }
+
+    if (scrubPill && scrubLabel) {
+      var names = ["CHATS", "CALLS", "FRIENDS", "PROFILE"];
+      scrubLabel.textContent = names[dockActiveIdx] || "CHATS";
+      scrubPill.style.left = (((dockActiveIdx + 0.5) / 4) * 100) + "%";
+    }
+  }
+
+  if (accentGrid) {
+    ACCENTS.forEach(function (sw) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "accent-swatch";
+      var dot = document.createElement("span");
+      dot.className = "accent-dot";
+      var fill = sw.hex || currentDefaultAccent();
+      dot.style.background = fill;
+      dot.style.color = readableOnHex(fill);
+      var lbl = document.createElement("span");
+      lbl.className = "accent-name";
+      lbl.textContent = sw.name;
+      b.appendChild(dot);
+      b.appendChild(lbl);
+      b.addEventListener("click", function () {
+        applyCustomAccentSite(sw.hex);
+      });
+      accentGrid.appendChild(b);
+    });
+  }
+
+  if (accentPicker) {
+    accentPicker.addEventListener("input", function () {
+      applyCustomAccentSite(accentPicker.value);
+    });
+  }
+  var applyBtn = document.getElementById("accentApplyBtn");
+  if (applyBtn && accentHexInput) {
+    applyBtn.addEventListener("click", function () {
+      var valid = parseHex(accentHexInput.value);
+      if (valid) applyCustomAccentSite(valid);
+    });
+  }
+  var resetBtn = document.getElementById("accentResetBtn");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", function () {
+      applyCustomAccentSite("");
+    });
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll(".plus-mode-btn"), function (btn) {
+    btn.addEventListener("click", function () {
+      sCurveOn = btn.getAttribute("data-scurve") !== "off";
+      Array.prototype.forEach.call(document.querySelectorAll(".plus-mode-btn"), function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      renderDesktopSCurve();
+      renderPhoneDock();
+    });
+  });
+
+  if (dockWrap) {
+    function idxFromEvent(e) {
+      var rect = dockWrap.getBoundingClientRect();
+      var frac = (e.clientX - rect.left) / Math.max(1, rect.width);
+      return Math.max(0, Math.min(3, Math.floor(frac * 4)));
+    }
+    Array.prototype.forEach.call(dockWrap.querySelectorAll(".scurve-dock-tab"), function (btn) {
+      btn.addEventListener("click", function () {
+        dockActiveIdx = parseInt(btn.getAttribute("data-idx") || "0", 10);
+        renderPhoneDock();
+      });
+    });
+    dockWrap.addEventListener("pointerdown", function (e) {
+      dockDragging = true;
+      dockActiveIdx = idxFromEvent(e);
+      if (scrubPill) scrubPill.classList.remove("hidden");
+      renderPhoneDock();
+    });
+    dockWrap.addEventListener("pointermove", function (e) {
+      if (!dockDragging) return;
+      var next = idxFromEvent(e);
+      if (next !== dockActiveIdx) {
+        dockActiveIdx = next;
+        renderPhoneDock();
+      }
+    });
+    function endDrag() {
+      dockDragging = false;
+      if (scrubPill) scrubPill.classList.add("hidden");
+    }
+    dockWrap.addEventListener("pointerup", endDrag);
+    dockWrap.addEventListener("pointercancel", endDrag);
+    dockWrap.addEventListener("pointerleave", endDrag);
+  }
+
+  var prevRenderPreviews = renderPreviews;
+  renderPreviews = function () {
+    if (prevRenderPreviews) prevRenderPreviews();
+    if (!customAccent && accentGrid && accentGrid.children[0]) {
+      var def = currentDefaultAccent();
+      var dot0 = accentGrid.children[0].querySelector(".accent-dot");
+      if (dot0) { dot0.style.background = def; dot0.style.color = readableOnHex(def); }
+      if (accentPicker) accentPicker.value = def;
+    }
+  };
+
+  applyCustomAccentSite(customAccent);
+  renderDesktopSCurve();
+  renderPhoneDock();
 })();
