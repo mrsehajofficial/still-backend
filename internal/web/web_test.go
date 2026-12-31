@@ -33,10 +33,15 @@ func TestWebRoutesServeHardenedAssets(t *testing.T) {
 	}
 
 	assets := map[string]string{
-		"/styles.css": "text/css",
-		"/app.js":     "javascript",
-		"/web.js":     "javascript",
-		"/approve.js": "javascript",
+		"/styles.css":                "text/css",
+		"/app.js":                    "javascript",
+		"/web.js":                    "javascript",
+		"/approve.js":                "javascript",
+		"/fonts/geist_regular.ttf":   "font/ttf",
+		"/fonts/geist_medium.ttf":    "font/ttf",
+		"/fonts/geist_semibold.ttf":  "font/ttf",
+		"/fonts/doto_700.ttf":        "font/ttf",
+		"/fonts/doto_900.ttf":        "font/ttf",
 	}
 	for p, wantCT := range assets {
 		req := httptest.NewRequest(http.MethodGet, p, nil)

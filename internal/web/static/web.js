@@ -3,7 +3,7 @@
 
   var SESSION_KEY = "still_web_session";
   var CHAT_THEMES = [
-    { id: "classic", name: "Classic", color: "#3797F0" },
+    { id: "classic", name: "Classic", color: "#FF5A5F" },
     { id: "ocean", name: "Ocean", color: "#00B4D8" },
     { id: "berry", name: "Berry", color: "#D81B60" },
     { id: "sunset", name: "Sunset", color: "#FF6E40" },
@@ -25,17 +25,33 @@
     { id: "prism", name: "Prism", color: "#00ACC1" }
   ];
 
-  // Site theme toggle
-  var savedMode = localStorage.getItem("still_site_theme") || "oled";
+  // Signature family (Classic / Coffee / Grey) + Dark / Light toggle
+  var savedMode = localStorage.getItem("still_site_theme") || "dark";
+  var savedFam = localStorage.getItem("still_site_family") || "classic";
   function applyMode(mode) {
-    document.documentElement.setAttribute("data-theme", mode);
+    var normalized = mode === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", normalized);
     var b = document.getElementById("themeToggleBtn");
-    if (b) b.textContent = mode === "light" ? "OLED" : "Light";
-    try { localStorage.setItem("still_site_theme", mode); } catch (_) {}
+    if (b) b.textContent = normalized === "light" ? "Dark" : "Light";
+    try { localStorage.setItem("still_site_theme", normalized); } catch (_) {}
+  }
+  function applyFamily(fam) {
+    var valid = (fam === "coffee" || fam === "grey") ? fam : "classic";
+    document.documentElement.setAttribute("data-family", valid);
+    document.querySelectorAll(".fam-btn").forEach(function (el) {
+      el.classList.toggle("active", el.getAttribute("data-family") === valid);
+    });
+    try { localStorage.setItem("still_site_family", valid); } catch (_) {}
   }
   applyMode(savedMode);
+  applyFamily(savedFam);
   document.getElementById("themeToggleBtn").addEventListener("click", function () {
-    applyMode(document.documentElement.getAttribute("data-theme") === "light" ? "oled" : "light");
+    applyMode(document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light");
+  });
+  document.querySelectorAll(".fam-btn").forEach(function (el) {
+    el.addEventListener("click", function () {
+      applyFamily(el.getAttribute("data-family"));
+    });
   });
 
   var banner = document.getElementById("webBanner");

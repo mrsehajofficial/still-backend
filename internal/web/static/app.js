@@ -2,7 +2,7 @@
   "use strict";
 
   var THEMES = [
-    { id: "classic", name: "Classic", sub: "Blue & iris gradient", grad: "linear-gradient(135deg,#3797F0,#5B51D8)", accent: "#3797F0", oledBg: "#000000", oledIn: "#1A1B1F", darkBg: "#0E0F12", darkIn: "#23252C", lightBg: "#FFFFFF", lightIn: "#F1F2F6", pattern: "Solid" },
+    { id: "classic", name: "Classic", sub: "Signature obsidian & red dot", grad: "linear-gradient(135deg,#28282C,#1A1A1E)", accent: "#FF5A5F", oledBg: "#0B0B0D", oledIn: "#1B1B1E", darkBg: "#151517", darkIn: "#212124", lightBg: "#F0EDE6", lightIn: "#E5E1D8", pattern: "Dots" },
     { id: "ocean", name: "Ocean", sub: "Deep teal & cerulean tide", grad: "linear-gradient(135deg,#0077B6,#00B4D8)", accent: "#00B4D8", oledBg: "#000000", oledIn: "#0E242E", darkBg: "#07161E", darkIn: "#12303D", lightBg: "#F2FAFC", lightIn: "#E0F2F7", pattern: "Waves" },
     { id: "berry", name: "Berry", sub: "Plum, magenta & orchid", grad: "linear-gradient(135deg,#C2185B,#7B1FA2)", accent: "#D81B60", oledBg: "#000000", oledIn: "#241020", darkBg: "#180915", darkIn: "#32172C", lightBg: "#FDF3F8", lightIn: "#F3E2EC", pattern: "Dots" },
     { id: "sunset", name: "Sunset", sub: "Warm coral & amber dusk", grad: "linear-gradient(135deg,#F4511E,#E91E63)", accent: "#FF6E40", oledBg: "#000000", oledIn: "#261513", darkBg: "#1A0E0C", darkIn: "#341E1A", lightBg: "#FFF6F2", lightIn: "#FAE6DC", pattern: "Ripples" },
@@ -24,22 +24,38 @@
     { id: "prism", name: "Prism", sub: "Crisp spectrum facet", grad: "linear-gradient(135deg,#5E35B1,#00838F,#2E7D32)", accent: "#00ACC1", oledBg: "#000000", oledIn: "#141C24", darkBg: "#0A1014", darkIn: "#1C2730", lightBg: "#F5F8FA", lightIn: "#E4ECF2", pattern: "Prism" }
   ];
 
-  // Site OLED / Light mode toggle
-  var savedMode = localStorage.getItem("still_site_theme") || "oled";
+  // Signature family (Classic / Coffee / Grey) + Dark / Light toggle
+  var savedMode = localStorage.getItem("still_site_theme") || "dark";
+  var savedFam = localStorage.getItem("still_site_family") || "classic";
   function applyMode(mode) {
-    document.documentElement.setAttribute("data-theme", mode);
+    var normalized = mode === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", normalized);
     var btn = document.getElementById("themeToggleBtn");
-    if (btn) btn.textContent = mode === "light" ? "OLED" : "Light";
-    try { localStorage.setItem("still_site_theme", mode); } catch (_) {}
+    if (btn) btn.textContent = normalized === "light" ? "Dark" : "Light";
+    try { localStorage.setItem("still_site_theme", normalized); } catch (_) {}
+  }
+  function applyFamily(fam) {
+    var valid = (fam === "coffee" || fam === "grey") ? fam : "classic";
+    document.documentElement.setAttribute("data-family", valid);
+    document.querySelectorAll(".fam-btn").forEach(function (el) {
+      el.classList.toggle("active", el.getAttribute("data-family") === valid);
+    });
+    try { localStorage.setItem("still_site_family", valid); } catch (_) {}
   }
   applyMode(savedMode);
+  applyFamily(savedFam);
   var toggleBtn = document.getElementById("themeToggleBtn");
   if (toggleBtn) {
     toggleBtn.addEventListener("click", function () {
-      var cur = document.documentElement.getAttribute("data-theme") === "light" ? "oled" : "light";
+      var cur = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
       applyMode(cur);
     });
   }
+  document.querySelectorAll(".fam-btn").forEach(function (el) {
+    el.addEventListener("click", function () {
+      applyFamily(el.getAttribute("data-family"));
+    });
+  });
 
   // Live health / RTT probe on landing page
   var liveDot = document.getElementById("liveDot");

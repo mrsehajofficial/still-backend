@@ -9,7 +9,7 @@ import (
 //go:embed static/*
 var staticFS embed.FS
 
-const siteCSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+const siteCSP = "default-src 'self'; font-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 
 func setHTMLHeaders(w http.ResponseWriter, cacheControl string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -55,4 +55,14 @@ func RegisterRoutes(r interface {
 	r.Get("/app.js", serveEmbedded(sub, "app.js", "application/javascript; charset=utf-8", "public, max-age=300", false))
 	r.Get("/web.js", serveEmbedded(sub, "web.js", "application/javascript; charset=utf-8", "public, max-age=300", false))
 	r.Get("/approve.js", serveEmbedded(sub, "approve.js", "application/javascript; charset=utf-8", "public, max-age=300", false))
+
+	for _, f := range []string{
+		"geist_regular.ttf",
+		"geist_medium.ttf",
+		"geist_semibold.ttf",
+		"doto_700.ttf",
+		"doto_900.ttf",
+	} {
+		r.Get("/fonts/"+f, serveEmbedded(sub, "fonts/"+f, "font/ttf", "public, max-age=86400", false))
+	}
 }

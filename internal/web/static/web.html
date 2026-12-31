@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="oled">
+<html lang="en" data-family="classic" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -7,178 +7,180 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="nav">
-    <div class="container nav-inner">
-      <a class="brand" href="/">
-        <span class="logo-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <circle cx="12" cy="12" r="8.2" stroke="rgba(255,255,255,0.6)" stroke-width="1.8"/>
-            <circle cx="12" cy="12" r="3.4" fill="#fff"/>
-          </svg>
-        </span>
-        <span>Still Web Connect</span>
-      </a>
-      <div class="nav-actions">
-        <button id="themeToggleBtn" class="btn btn-ghost" type="button">Light</button>
-        <a class="btn btn-secondary btn-sm" href="/">Back to Home</a>
+  <div class="sig-sheet">
+    <header class="nav">
+      <div class="container nav-inner">
+        <a class="brand" href="/">
+          <span class="logo-mark" aria-hidden="true"><span class="logo-dot"></span></span>
+          <span>Still Web Connect</span>
+        </a>
+        <div class="nav-actions">
+          <div class="fam-strip" role="group" aria-label="Palette family">
+            <button class="fam-btn active" type="button" data-family="classic">Classic</button>
+            <button class="fam-btn" type="button" data-family="coffee">Coffee</button>
+            <button class="fam-btn" type="button" data-family="grey">Grey</button>
+          </div>
+          <button id="themeToggleBtn" class="btn btn-ghost btn-sm" type="button">Light</button>
+          <a class="btn btn-secondary btn-sm" href="/">Home</a>
+        </div>
       </div>
-    </div>
-  </header>
+    </header>
 
-  <main class="web-wrap">
-    <div class="container">
-      <div id="webBanner" class="notice-banner hidden" role="status"></div>
+    <main class="web-wrap">
+      <div class="container">
+        <div id="webBanner" class="notice-banner hidden" role="status"></div>
 
-      <!-- Unauthenticated QR Pairing View -->
-      <section id="qrView" class="qr-shell" aria-label="QR Code Browser Login">
-        <div>
-          <span class="pill"><span class="dot"></span><span>Strict 3-hour browser session</span></span>
-          <h1 style="margin:14px 0 10px;font-size:clamp(28px,3.6vw,38px);letter-spacing:-0.03em;line-height:1.12;">
-            Link your browser with a quick QR scan.
-          </h1>
-          <p style="color:var(--muted);margin:0 0 16px;">
-            Approve this browser directly from your signed-in Still Android app. Every Web Connect session expires automatically after <strong>3 hours</strong> — no permanent browser tokens stored.
-          </p>
-          <ol class="steps">
-            <li>Open your camera or Google Lens and scan the QR code — it opens <strong>Still</strong> directly.</li>
-            <li>Or open <strong>Still → Profile → Security &amp; Devices → Link Browser (QR)</strong> and enter the 8-character code below.</li>
-            <li>Tap <strong>Approve Browser (3h)</strong>. This page signs in automatically.</li>
-          </ol>
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:16px;">
-            <span class="pairing-code tnum" id="pairingCode">---- ----</span>
-            <button id="copyLinkBtn" class="btn btn-secondary btn-sm" type="button">Copy pairing link</button>
-            <button id="refreshQrBtn" class="btn btn-ghost btn-sm" type="button">New QR</button>
-          </div>
-          <p style="color:var(--muted);font-size:12.5px;margin-top:18px;">
-            <strong>Privacy boundary:</strong> Message content remains strictly PQXDH-encrypted for your native Android &amp; Googlebook devices. Web Connect never receives plaintext messages; you can manage inbox themes, friends, calls, profile privacy, and active sessions.
-          </p>
-        </div>
-
-        <div style="text-align:center;">
-          <div class="qr-box">
-            <img id="qrImg" alt="Still Web Connect QR code" class="hidden">
-            <span id="qrLoading" style="color:#111;font-size:14px;font-weight:600;">Generating QR…</span>
-          </div>
-          <div style="font-size:13.5px;color:var(--muted);" class="tnum" id="qrStatusText">Waiting for phone approval…</div>
-          <div style="font-size:12px;color:var(--muted);margin-top:4px;" id="browserLabelText"></div>
-        </div>
-      </section>
-
-      <!-- Authenticated 3-Hour Portal View -->
-      <section id="dashView" class="hidden" aria-label="Still Web Connect Dashboard">
-        <div class="dash-head">
-          <div class="row-left">
-            <span class="avatar" id="userAvatar">S</span>
-            <div>
-              <div class="row-title" id="userDisplayName">Still User</div>
-              <div class="row-sub" id="userHandle">@still</div>
-            </div>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
-            <span class="pill tnum"><span class="dot" id="dashRttDot"></span><span id="dashRttText">Online</span></span>
-            <span class="pill tnum" style="border-color:rgba(245,158,11,0.35);color:var(--text);">
-              <span id="sessionCountdown">3:00:00 left</span>
-            </span>
-            <button id="refreshDashBtn" class="btn btn-secondary btn-sm" type="button">Refresh</button>
-            <button id="signOutBtn" class="btn btn-danger btn-sm" type="button">Sign out</button>
-          </div>
-        </div>
-
-        <div class="dash-tabs" role="tablist">
-          <button class="tab-btn active" type="button" data-tab="inbox">Inbox</button>
-          <button class="tab-btn" type="button" data-tab="friends">Friends</button>
-          <button class="tab-btn" type="button" data-tab="calls">Calls</button>
-          <button class="tab-btn" type="button" data-tab="account">Account &amp; Sessions</button>
-        </div>
-
-        <div id="tabInbox" class="card">
-          <div class="notice-banner" style="margin-bottom:14px;">
-            Message bodies are end-to-end encrypted with Signal PQXDH (<code>ML-KEM-1024</code>) for your native Android / Googlebook devices. You can view your threads and update chat themes live from here.
-          </div>
-          <div id="inboxList" class="stack"></div>
-        </div>
-
-        <div id="tabFriends" class="card hidden">
-          <form id="friendSearchForm" style="display:flex;gap:10px;margin-bottom:16px;">
-            <input id="friendSearchInput" class="input" type="search" placeholder="Search users by @username or name…" autocomplete="off">
-            <button class="btn btn-primary btn-sm" type="submit">Search</button>
-          </form>
-          <div id="searchResultsWrap" class="hidden" style="margin-bottom:18px;">
-            <div class="field-label">Search results</div>
-            <div id="searchResultsList" class="stack"></div>
-          </div>
-          <div class="grid-2">
-            <div>
-              <div class="field-label">Friends</div>
-              <div id="friendsList" class="stack"></div>
-            </div>
-            <div class="stack" style="gap:16px;">
-              <div>
-                <div class="field-label">Incoming requests</div>
-                <div id="incomingList" class="stack"></div>
-              </div>
-              <div>
-                <div class="field-label">Outgoing &amp; Blocked</div>
-                <div id="outgoingList" class="stack"></div>
-                <div id="blockedList" class="stack" style="margin-top:8px;"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div id="tabCalls" class="card hidden">
-          <div id="callsList" class="stack"></div>
-        </div>
-
-        <div id="tabAccount" class="grid-2 hidden">
-          <div class="card">
-            <h3 style="margin-top:0;">Profile &amp; Privacy</h3>
-            <form id="profileForm" class="stack">
-              <div>
-                <label class="field-label" for="profName">Display name</label>
-                <input id="profName" class="input" maxlength="64" required>
-              </div>
-              <div>
-                <label class="field-label" for="profStatus">Calm status note</label>
-                <input id="profStatus" class="input" maxlength="80">
-              </div>
-              <div>
-                <label class="field-label" for="profBio">Bio</label>
-                <textarea id="profBio" class="input" rows="3" maxlength="240"></textarea>
-              </div>
-              <div>
-                <div class="switch-row"><span>Private account (approve requests)</span><input id="swPrivate" type="checkbox"></div>
-                <div class="switch-row"><span>Read receipts</span><input id="swRead" type="checkbox"></div>
-                <div class="switch-row"><span>Typing indicators</span><input id="swTyping" type="checkbox"></div>
-                <div class="switch-row"><span>Online &amp; last seen</span><input id="swLastSeen" type="checkbox"></div>
-              </div>
-              <button class="btn btn-primary" type="submit">Save changes</button>
-            </form>
-          </div>
-          <div class="card">
-            <h3 style="margin-top:0;">Active Sessions</h3>
-            <p style="font-size:13px;color:var(--muted);margin-top:0;">
-              Web Connect sessions expire automatically after 3 hours and cannot be extended without scanning a new QR code.
+        <!-- Unauthenticated QR Pairing View -->
+        <section id="qrView" class="qr-shell" aria-label="QR Code Browser Login">
+          <div>
+            <span class="pill"><span class="dot dot-accent"></span><span class="doto">3-HOUR SESSION LIMIT</span></span>
+            <h1 style="margin:16px 0 10px;font-size:clamp(28px,3.8vw,40px);font-weight:600;letter-spacing:-0.03em;line-height:1.08;">
+              Link your browser with a quick QR scan.
+            </h1>
+            <p style="color:var(--text-2);margin:0 0 16px;">
+              Approve this browser directly from your signed-in Still Android app. Every Web Connect session expires automatically after <strong>3 hours</strong> — no permanent browser tokens stored.
             </p>
-            <div id="sessionsList" class="stack"></div>
+            <ol class="steps">
+              <li>Open your camera or Google Lens and scan the QR code — it opens <strong>Still</strong> directly.</li>
+              <li>Or open <strong>Still → Profile → Security &amp; Devices → Link Browser (QR)</strong> and enter the 8-character code below.</li>
+              <li>Tap <strong>Approve (3 hr)</strong>. This page signs in automatically.</li>
+            </ol>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:16px;">
+              <span class="pairing-code tnum" id="pairingCode">---- ----</span>
+              <button id="copyLinkBtn" class="btn btn-secondary btn-sm" type="button">Copy pairing link</button>
+              <button id="refreshQrBtn" class="btn btn-ghost btn-sm" type="button">New QR</button>
+            </div>
+            <p style="color:var(--text-2);font-size:12.5px;margin-top:18px;">
+              <strong>Privacy boundary:</strong> Message content remains strictly PQXDH-encrypted for your native Android &amp; Googlebook devices. Web Connect never receives plaintext messages; you can manage inbox themes, friends, calls, profile privacy, and active sessions.
+            </p>
           </div>
-        </div>
-      </section>
-    </div>
-  </main>
 
-  <footer class="footer">
-    <div class="container footer-inner">
-      <div><strong>Still</strong> · <code>com.still.app</code></div>
-      <div class="footer-links">
-        <a href="/">Home</a>
-        <a href="/privacy">Privacy</a>
-        <a href="/terms">Terms</a>
-        <a href="/account-deletion">Account Deletion</a>
-        <a href="/support">Support</a>
+          <div style="text-align:center;">
+            <div class="qr-box">
+              <img id="qrImg" alt="Still Web Connect QR code" class="hidden">
+              <span id="qrLoading" style="color:#151413;font-size:14px;font-weight:600;">Generating QR…</span>
+            </div>
+            <div style="font-size:13.5px;color:var(--text-2);" class="tnum" id="qrStatusText">Waiting for phone approval…</div>
+            <div style="font-size:12px;color:var(--text-3);margin-top:4px;" id="browserLabelText"></div>
+          </div>
+        </section>
+
+        <!-- Authenticated 3-Hour Portal View -->
+        <section id="dashView" class="hidden" aria-label="Still Web Connect Dashboard">
+          <div class="dash-head">
+            <div class="row-left">
+              <span class="avatar" id="userAvatar">S</span>
+              <div>
+                <div class="row-title" id="userDisplayName">Still User</div>
+                <div class="row-sub" id="userHandle">@still</div>
+              </div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+              <span class="pill tnum"><span class="dot" id="dashRttDot"></span><span id="dashRttText">Online</span></span>
+              <span class="pill doto" style="color:var(--text);">
+                <span id="sessionCountdown">3:00:00 LEFT</span>
+              </span>
+              <button id="refreshDashBtn" class="btn btn-secondary btn-sm" type="button">Refresh</button>
+              <button id="signOutBtn" class="btn btn-danger btn-sm" type="button">Sign out</button>
+            </div>
+          </div>
+
+          <div class="dash-tabs" role="tablist">
+            <button class="tab-btn active" type="button" data-tab="inbox">Inbox</button>
+            <button class="tab-btn" type="button" data-tab="friends">Friends</button>
+            <button class="tab-btn" type="button" data-tab="calls">Calls</button>
+            <button class="tab-btn" type="button" data-tab="account">Account &amp; Sessions</button>
+          </div>
+
+          <div id="tabInbox" class="card">
+            <div class="notice-banner" style="margin-bottom:14px;">
+              Message bodies are end-to-end encrypted with Signal PQXDH (<code>ML-KEM-1024</code>) for your native Android / Googlebook devices. You can view your threads and update chat themes live from here.
+            </div>
+            <div id="inboxList" class="stack"></div>
+          </div>
+
+          <div id="tabFriends" class="card hidden">
+            <form id="friendSearchForm" style="display:flex;gap:10px;margin-bottom:16px;">
+              <input id="friendSearchInput" class="input" type="search" placeholder="Search users by @username or name…" autocomplete="off">
+              <button class="btn btn-primary btn-sm" type="submit">Search</button>
+            </form>
+            <div id="searchResultsWrap" class="hidden" style="margin-bottom:18px;">
+              <div class="field-label">Search results</div>
+              <div id="searchResultsList" class="stack"></div>
+            </div>
+            <div class="grid-2">
+              <div>
+                <div class="field-label">Friends</div>
+                <div id="friendsList" class="stack"></div>
+              </div>
+              <div class="stack" style="gap:16px;">
+                <div>
+                  <div class="field-label">Incoming requests</div>
+                  <div id="incomingList" class="stack"></div>
+                </div>
+                <div>
+                  <div class="field-label">Outgoing &amp; Blocked</div>
+                  <div id="outgoingList" class="stack"></div>
+                  <div id="blockedList" class="stack" style="margin-top:8px;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="tabCalls" class="card hidden">
+            <div id="callsList" class="stack"></div>
+          </div>
+
+          <div id="tabAccount" class="grid-2 hidden">
+            <div class="card">
+              <h3 style="margin-top:0;">Profile &amp; Privacy</h3>
+              <form id="profileForm" class="stack">
+                <div>
+                  <label class="field-label" for="profName">Display name</label>
+                  <input id="profName" class="input" maxlength="64" required>
+                </div>
+                <div>
+                  <label class="field-label" for="profStatus">Calm status note</label>
+                  <input id="profStatus" class="input" maxlength="80">
+                </div>
+                <div>
+                  <label class="field-label" for="profBio">Bio</label>
+                  <textarea id="profBio" class="input" rows="3" maxlength="240"></textarea>
+                </div>
+                <div>
+                  <div class="switch-row"><span>Private account (approve requests)</span><input id="swPrivate" type="checkbox"></div>
+                  <div class="switch-row"><span>Read receipts</span><input id="swRead" type="checkbox"></div>
+                  <div class="switch-row"><span>Typing indicators</span><input id="swTyping" type="checkbox"></div>
+                  <div class="switch-row"><span>Online &amp; last seen</span><input id="swLastSeen" type="checkbox"></div>
+                </div>
+                <button class="btn btn-primary" type="submit">Save changes</button>
+              </form>
+            </div>
+            <div class="card">
+              <h3 style="margin-top:0;">Active Sessions</h3>
+              <p style="font-size:13px;color:var(--text-2);margin-top:0;">
+                Web Connect sessions expire automatically after 3 hours and cannot be extended without scanning a new QR code.
+              </p>
+              <div id="sessionsList" class="stack"></div>
+            </div>
+          </div>
+        </section>
       </div>
-    </div>
-  </footer>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer-inner">
+        <div><strong>Still</strong> · <code>com.still.app</code></div>
+        <div class="footer-links">
+          <a href="/">Home</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/terms">Terms</a>
+          <a href="/account-deletion">Account Deletion</a>
+          <a href="/support">Support</a>
+        </div>
+      </div>
+    </footer>
+  </div>
 
   <script src="/web.js"></script>
 </body>
