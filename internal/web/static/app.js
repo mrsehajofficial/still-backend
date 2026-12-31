@@ -290,7 +290,7 @@
 
   renderStudio();
 
-  // ---- Still Plus Interactive S-Curve & Custom Accent Studio ----
+  // ---- Still Plus Custom Accent & Dock Studio ----
   var ACCENTS = [
     { name: "Default", hex: "" },
     { name: "Signal", hex: "#FF5A5F" },
@@ -338,26 +338,15 @@
 
   var customAccent = "";
   try { customAccent = parseHex(localStorage.getItem("still_site_accent")) || ""; } catch (_) {}
-  var sCurveOn = true;
   var dockActiveIdx = 0;
   var dockDragging = false;
 
   var accentGrid = document.getElementById("accentGrid");
   var accentHexInput = document.getElementById("accentHexInput");
   var accentPicker = document.getElementById("accentColorPicker");
-  var scurveDesktop = document.getElementById("scurveDesktop");
-  var scurveWingPath = document.getElementById("scurveWingPath");
-  var scurveRailPath = document.getElementById("scurveRailPath");
-  var scurveFillPath = document.getElementById("scurveFillPath");
-  var scurveKnob = document.getElementById("scurveKnob");
-  var scurveOrb = document.getElementById("scurveOrb");
-  var scurveEyebrow = document.getElementById("scurveEyebrow");
-  var plusStatusLabel = document.getElementById("plusStatusLabel");
-  var dockWrap = document.getElementById("scurveDockWrap");
-  var dockBodyPath = document.getElementById("scurveDockBody");
-  var dockSpinePath = document.getElementById("scurveDockSpine");
-  var scrubPill = document.getElementById("scurveScrubPill");
-  var scrubLabel = document.getElementById("scurveScrubLabel");
+  var dockWrap = document.getElementById("plusDockWrap");
+  var scrubPill = document.getElementById("plusScrubPill");
+  var scrubLabel = document.getElementById("plusScrubLabel");
 
   function currentDefaultAccent() {
     var fam = document.documentElement.getAttribute("data-family") || "classic";
@@ -395,128 +384,12 @@
     }
   }
 
-  // Literal 1:1 port of Dot-Play's scurveSpine.ts (verbatim control points, smoothMax, coverClipPath, ORB_AT).
-  var SCP_SEGMENTS = [
-    [{ x: 950, y: 20 }, { x: 1060, y: 280 }, { x: 810, y: 480 }, { x: 910, y: 740 }],
-    [{ x: 910, y: 740 }, { x: 970, y: 880 }, { x: 1010, y: 960 }, { x: 950, y: 985 }]
-  ];
-  var SCP_EDGE = [
-    [{ x: 0.92, y: 0 }, { x: 1.03, y: 0.28 }, { x: 0.78, y: 0.48 }, { x: 0.88, y: 0.74 }],
-    [{ x: 0.88, y: 0.74 }, { x: 0.94, y: 0.88 }, { x: 0.98, y: 0.96 }, { x: 0.92, y: 1 }]
-  ];
-  function scpBezier(seg, t) {
-    var u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
-    return { x: a * seg[0].x + b * seg[1].x + c * seg[2].x + d * seg[3].x, y: a * seg[0].y + b * seg[1].y + c * seg[2].y + d * seg[3].y };
-  }
-  function scpSmoothMax(a, b, k) {
-    var h = Math.min(1, Math.max(0, 0.5 + (0.5 * (b - a)) / k));
-    return a + (b - a) * h + k * h * (1 - h);
-  }
-  var SCP_SAMPLES = (function () {
-    var pts = [];
-    SCP_SEGMENTS.forEach(function (seg, i) {
-      for (var k = i === 0 ? 0 : 1; k <= 120; k++) pts.push(scpBezier(seg, k / 120));
-    });
-    var lens = [0];
-    for (var i = 1; i < pts.length; i++) lens.push(lens[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
-    var total = lens[lens.length - 1];
-    return pts.map(function (p, i) { return { x: p.x, y: p.y, at: lens[i] / total }; });
-  })();
-  var SCP_DIP = (function () {
-    var best = { x: Infinity, y: 0 };
-    SCP_EDGE.forEach(function (seg) {
-      for (var k = 0; k <= 400; k++) {
-        var p = scpBezier(seg, k / 400);
-        if (p.y > 0.2 && p.x < best.x) best = p;
-      }
-    });
-    return best;
-  })();
-  var SCP_ORB_AT = { x: SCP_DIP.x + 0.03, y: SCP_DIP.y };
-  function scpPointAt(frac) {
-    var f = Math.min(1, Math.max(0, frac));
-    var i = SCP_SAMPLES.findIndex(function (p) { return p.at >= f; });
-    if (i <= 0) return SCP_SAMPLES[0];
-    var a = SCP_SAMPLES[i - 1], b = SCP_SAMPLES[i];
-    var t = b.at === a.at ? 0 : (f - a.at) / (b.at - a.at);
-    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-  }
-  function scpSpinePath(frac, w, h) {
-    var f = Math.min(1, Math.max(0, frac));
-    var end = scpPointAt(f);
-    var parts = [];
-    for (var i = 0; i < SCP_SAMPLES.length; i++) {
-      if (SCP_SAMPLES[i].at < f) parts.push((SCP_SAMPLES[i].x / 1000 * w).toFixed(1) + "," + (SCP_SAMPLES[i].y / 1000 * h).toFixed(1));
-      else break;
-    }
-    parts.push((end.x / 1000 * w).toFixed(1) + "," + (end.y / 1000 * h).toFixed(1));
-    return "M " + parts.join(" L ");
-  }
-  function scpCoverPath(w, h, cx, cy, radius, fillet) {
-    var pts = [];
-    SCP_EDGE.forEach(function (seg, i) {
-      for (var k = i === 0 ? 0 : 1; k <= 160; k++) {
-        var p = scpBezier(seg, k / 160);
-        var x = p.x * w, y = p.y * h;
-        var dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
-        if (d > 0 && d < radius + fillet) {
-          var pushed = scpSmoothMax(d, radius, fillet);
-          x = cx + (dx / d) * pushed;
-          y = cy + (dy / d) * pushed;
-        }
-        pts.push("L " + x.toFixed(1) + " " + y.toFixed(1));
-      }
-    });
-    return "M 0 0 " + pts.join(" ") + " L 0 " + h.toFixed(1) + " Z";
-  }
-
-  // Build literal 1:1 Dot-Play S-curve wing (matches scurveSpine.ts & StillSCurve.kt).
-  function renderDesktopSCurve() {
-    if (!scurveDesktop || !scurveWingPath) return;
-    scurveDesktop.classList.toggle("is-scurve", sCurveOn);
-    scurveDesktop.classList.toggle("is-flat", !sCurveOn);
-    if (scurveEyebrow) scurveEyebrow.textContent = sCurveOn ? "S-CURVE SPINE" : "FLAT MODE";
-    if (plusStatusLabel) plusStatusLabel.textContent = sCurveOn ? "S-CURVE ACTIVE" : "FLAT SIGNATURE";
-
-    var vw = 220, vh = 230;
-    if (sCurveOn) {
-      var cx = SCP_ORB_AT.x * vw, cy = SCP_ORB_AT.y * vh;
-      var k = scpPointAt(0.56);
-      scurveWingPath.setAttribute("d", scpCoverPath(vw, vh, cx, cy, 24 + 8, 22));
-      scurveRailPath.setAttribute("d", scpSpinePath(1, vw, vh));
-      scurveFillPath.setAttribute("d", scpSpinePath(0.56, vw, vh));
-      scurveKnob.setAttribute("cx", (k.x / 1000 * vw).toFixed(1));
-      scurveKnob.setAttribute("cy", (k.y / 1000 * vh).toFixed(1));
-      scurveKnob.style.opacity = "1";
-      scurveRailPath.style.opacity = "1";
-      scurveFillPath.style.opacity = "1";
-      if (scurveOrb) {
-        scurveOrb.style.left = (SCP_ORB_AT.x * 48).toFixed(2) + "%";
-        scurveOrb.style.top = (SCP_ORB_AT.y * 100).toFixed(2) + "%";
-        scurveOrb.style.opacity = "1";
-      }
-    } else {
-      scurveWingPath.setAttribute("d", "M 0 0 L 185 0 L 185 230 L 0 230 Z");
-      scurveRailPath.style.opacity = "0";
-      scurveFillPath.style.opacity = "0";
-      scurveKnob.style.opacity = "0";
-      if (scurveOrb) scurveOrb.style.opacity = "0";
-    }
-  }
-
   function renderPhoneDock() {
-    if (!dockWrap || !dockBodyPath || !dockSpinePath) return;
-    dockWrap.classList.toggle("is-scurve", sCurveOn);
-    dockWrap.classList.toggle("is-flat", !sCurveOn);
-    var tabBtns = dockWrap.querySelectorAll(".scurve-dock-tab");
+    if (!dockWrap) return;
+    var tabBtns = dockWrap.querySelectorAll(".plus-dock-tab");
     Array.prototype.forEach.call(tabBtns, function (btn, idx) {
       btn.classList.toggle("active", idx === dockActiveIdx);
     });
-
-    var w = 400, h = 54, top = 12, r = 27;
-    dockBodyPath.setAttribute("d", "M " + r + "," + top + " L " + (w - r) + "," + top + " Q " + w + "," + top + " " + w + "," + (top + r) + " L " + w + "," + (top + h - r) + " Q " + w + "," + (top + h) + " " + (w - r) + "," + (top + h) + " L " + r + "," + (top + h) + " Q 0," + (top + h) + " 0," + (top + h - r) + " L 0," + (top + r) + " Q 0," + top + " " + r + "," + top + " Z");
-    dockSpinePath.style.opacity = "0";
-
     if (scrubPill && scrubLabel) {
       var names = ["CHATS", "CALLS", "FRIENDS", "PROFILE"];
       scrubLabel.textContent = names[dockActiveIdx] || "CHATS";
@@ -565,24 +438,13 @@
     });
   }
 
-  Array.prototype.forEach.call(document.querySelectorAll(".plus-mode-btn"), function (btn) {
-    btn.addEventListener("click", function () {
-      sCurveOn = btn.getAttribute("data-scurve") !== "off";
-      Array.prototype.forEach.call(document.querySelectorAll(".plus-mode-btn"), function (b) {
-        b.classList.toggle("active", b === btn);
-      });
-      renderDesktopSCurve();
-      renderPhoneDock();
-    });
-  });
-
   if (dockWrap) {
     function idxFromEvent(e) {
       var rect = dockWrap.getBoundingClientRect();
       var frac = (e.clientX - rect.left) / Math.max(1, rect.width);
       return Math.max(0, Math.min(3, Math.floor(frac * 4)));
     }
-    Array.prototype.forEach.call(dockWrap.querySelectorAll(".scurve-dock-tab"), function (btn) {
+    Array.prototype.forEach.call(dockWrap.querySelectorAll(".plus-dock-tab"), function (btn) {
       btn.addEventListener("click", function () {
         dockActiveIdx = parseInt(btn.getAttribute("data-idx") || "0", 10);
         renderPhoneDock();
@@ -623,6 +485,5 @@
   };
 
   applyCustomAccentSite(customAccent);
-  renderDesktopSCurve();
   renderPhoneDock();
 })();

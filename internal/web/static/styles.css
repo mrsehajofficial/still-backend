@@ -623,7 +623,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
 .footer-links a:hover { color: var(--text); }
 
-/* Still Plus S-Curve & Custom Accent Studio */
+/* Still Plus Custom Accent & Dock Studio */
 .plus-studio {
   display: grid;
   grid-template-columns: 0.92fr 1.08fr;
@@ -705,126 +705,26 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .plus-note { font-size: 12px; color: var(--text-2); }
 .plus-previews { display: flex; flex-direction: column; gap: 16px; }
 
-.scurve-desktop {
-  position: relative;
-  height: 230px;
-  border-radius: 26px;
-  background: var(--surface-high);
-  border: 1px solid var(--border);
-  overflow: hidden;
-  transition: border-color 0.2s ease;
-}
-.scurve-desktop.is-scurve { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.scurve-wing-svg {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 48%;
-  height: 100%;
-  pointer-events: none;
-}
-.scurve-left-copy {
-  position: absolute;
-  left: 24px;
-  bottom: 24px;
-  z-index: 2;
-  max-width: 140px;
-}
-.scurve-orb {
-  position: absolute;
-  z-index: 3;
-  left: 39%;
-  top: 50%;
-  width: 48px;
-  height: 48px;
-  transform: translate(-50%, -50%);
-  border: none;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 24px;
-  font-weight: 500;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.16s ease, opacity 0.18s ease, background 0.18s ease, color 0.18s ease;
-}
-.scurve-orb:hover { transform: translate(-50%, -50%) scale(1.07); }
-.scurve-notch {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 2;
-  background: var(--base);
-  border-bottom-left-radius: 20px;
-  padding: 6px 8px 9px 11px;
-  transition: opacity 0.18s ease, transform 0.18s ease;
-}
-.scurve-desktop.is-flat .scurve-notch { opacity: 0; transform: translateY(-8px); pointer-events: none; }
-.scurve-notch-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--on-accent);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-}
-.scurve-right-copy {
-  position: absolute;
-  right: 22px;
-  bottom: 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-  max-width: 46%;
-}
-.scurve-msg-in {
-  padding: 8px 13px;
-  border-radius: 16px 16px 16px 5px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--text);
-  font-size: 12.5px;
-}
-.scurve-msg-out {
-  padding: 7px 12px;
-  border-radius: 14px 14px 5px 14px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-family: "Doto", monospace;
-  font-weight: 700;
-  font-size: 10px;
-  letter-spacing: 0.06em;
-}
-
-.scurve-dock-card {
+.plus-dock-card {
   border-radius: 22px;
   background: var(--base);
   border: 1px solid var(--border);
-  padding: 16px 16px 18px;
+  padding: 20px 18px 22px;
 }
-.scurve-dock-wrap {
+.plus-dock-wrap {
   position: relative;
-  height: 76px;
+  height: 54px;
   width: 100%;
+  border-radius: 999px;
+  background: var(--base-raised);
+  border: 1px solid rgba(237, 234, 226, 0.12);
+  padding: 4px;
   user-select: none;
   touch-action: none;
 }
-.scurve-dock-svg {
+.plus-scrub-pill {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 76px;
-  pointer-events: none;
-}
-.scurve-scrub-pill {
-  position: absolute;
-  top: -32px;
+  top: -36px;
   left: 0;
   transform: translateX(-50%);
   z-index: 5;
@@ -840,73 +740,35 @@ button, input, textarea, select { font: inherit; color: inherit; }
   pointer-events: none;
   transition: left 0.14s ease-out;
 }
-.scurve-dock-tabs {
-  position: relative;
-  z-index: 2;
+.plus-dock-tabs {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   height: 100%;
-  align-items: center;
-  padding: 12px 4px 10px;
+  gap: 2px;
 }
-.scurve-dock-tab {
+.plus-dock-tab {
   background: transparent;
   border: none;
+  border-radius: 999px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-end;
-  gap: 3px;
-  padding-bottom: 3px;
+  justify-content: center;
+  gap: 2px;
   cursor: pointer;
   color: rgba(237, 234, 226, 0.62);
+  transition: background 0.18s ease, color 0.16s ease;
 }
-.scurve-tab-orb {
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  transition: transform 0.24s cubic-bezier(0.32, 0, 0.16, 1), background 0.18s ease, width 0.2s ease, height 0.2s ease;
+.plus-dock-tab.active {
+  background: var(--accent);
+  color: var(--on-accent);
 }
-.scurve-tab-lbl {
+.plus-tab-lbl {
   font-size: 10px;
   font-weight: 500;
   line-height: 1.1;
 }
-.scurve-dock-wrap.is-scurve .scurve-dock-tab.active .scurve-tab-orb {
-  width: 34px;
-  height: 30px;
-  background: var(--accent);
-  color: var(--on-accent);
-  transform: none;
-}
-.scurve-dock-wrap.is-scurve .scurve-dock-tab.active {
-  background: var(--accent);
-  color: var(--on-accent);
-  border-radius: 999px;
-  height: 46px;
-  margin-bottom: 5px;
-  justify-content: center;
-}
-.scurve-dock-wrap.is-scurve .scurve-dock-tab.active .scurve-tab-lbl {
-  color: var(--on-accent);
-  font-weight: 600;
-}
-.scurve-dock-wrap.is-flat .scurve-dock-tab {
-  height: 48px;
-  margin-bottom: 2px;
-  justify-content: center;
-  border-radius: 999px;
-}
-.scurve-dock-wrap.is-flat .scurve-dock-tab.active {
-  background: var(--on-base);
-  color: var(--base);
-}
-.scurve-dock-wrap.is-flat .scurve-dock-tab.active .scurve-tab-lbl {
-  color: var(--base);
+.plus-dock-tab.active .plus-tab-lbl {
   font-weight: 600;
 }
 

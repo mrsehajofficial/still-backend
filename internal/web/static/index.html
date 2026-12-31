@@ -169,18 +169,10 @@
       <section id="plus" class="section">
         <div class="container">
           <div class="section-eyebrow">Still Plus · Signature Studio</div>
-          <h2>Sculpted S-Curve UI &amp; your own accent.</h2>
-          <p class="section-desc">Core E2EE messaging and calling stay free forever. Still Plus unlocks the Dot-Play-inspired S-curve wing &amp; spine, floating-orb press-and-hold tab dock, and custom accent color engine — try them live below.</p>
+          <h2>Custom accents &amp; hold-to-switch dock.</h2>
+          <p class="section-desc">Core E2EE messaging and calling stay free forever. Still Plus unlocks the custom accent color engine and haptic press-and-hold tab dock — try them live below.</p>
           <div class="plus-studio">
             <div class="card stack-gap">
-              <div>
-                <div class="mono-eyebrow" style="margin-bottom:8px;">Signature Layout</div>
-                <div class="segmented" style="margin-bottom:0;" role="tablist" aria-label="S-Curve mode">
-                  <button class="seg-btn plus-mode-btn active" type="button" data-scurve="on">S-Curve On</button>
-                  <button class="seg-btn plus-mode-btn" type="button" data-scurve="off">Flat Mode</button>
-                </div>
-              </div>
-
               <div>
                 <div class="mono-eyebrow" style="margin-bottom:8px;">Custom Accent Color</div>
                 <div class="accent-grid" id="accentGrid"></div>
@@ -193,63 +185,36 @@
               </div>
 
               <div class="plus-meta-row">
-                <span class="pill"><span class="dot dot-accent"></span><span class="doto" id="plusStatusLabel">S-CURVE ACTIVE</span></span>
+                <span class="pill"><span class="dot dot-accent"></span><span class="doto">ACCENT ACTIVE</span></span>
                 <span class="plus-note">Proposed ₹79 / mo via Google Play · Free preview before launch</span>
               </div>
             </div>
 
             <div class="plus-previews">
-              <!-- Desktop / Googlebook vertical S-Curve wing + corner notch preview -->
-              <div class="scurve-desktop" id="scurveDesktop" aria-label="Desktop S-Curve layout preview">
-                <svg class="scurve-wing-svg" id="scurveWingSvg" viewBox="0 0 220 230" preserveAspectRatio="none" aria-hidden="true">
-                  <path id="scurveWingPath" fill="var(--base)"></path>
-                  <path id="scurveRailPath" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="3.5" stroke-linecap="round"></path>
-                  <path id="scurveFillPath" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"></path>
-                  <circle id="scurveKnob" r="6" fill="var(--accent)" stroke="var(--surface-high)" stroke-width="3.5"></circle>
-                </svg>
-                <div class="scurve-left-copy">
-                  <span class="doto" style="font-size:10px;letter-spacing:0.08em;color:var(--accent);" id="scurveEyebrow">S-CURVE ON</span>
-                  <div style="font-size:22px;font-weight:600;letter-spacing:-0.03em;color:var(--on-base);line-height:1.1;">Still</div>
-                  <div style="font-size:11.5px;color:rgba(237,234,226,0.62);margin-top:2px;">Quiet encrypted chat</div>
-                </div>
-                <button type="button" class="scurve-orb" id="scurveOrb" aria-label="New chat orb preview">+</button>
-                <div class="scurve-notch" id="scurveNotch" aria-hidden="true">
-                  <span class="scurve-notch-btn">⌕</span>
-                </div>
-                <div class="scurve-right-copy">
-                  <div class="scurve-msg-in" id="scurveMsgIn">This S-curve actually feels alive.</div>
-                  <div class="scurve-msg-out" id="scurveMsgOut">LIVE SPINE · E2EE</div>
-                </div>
-              </div>
-
-              <!-- Phone interactive S-Curve floating-orb bottom dock (click or hold & slide) -->
-              <div class="scurve-dock-card" aria-label="Interactive S-Curve bottom dock preview">
-                <div class="mono-eyebrow" style="margin-bottom:8px;">Phone Dock · Click or hold &amp; slide</div>
-                <div class="scurve-dock-wrap" id="scurveDockWrap">
-                  <div class="scurve-scrub-pill hidden" id="scurveScrubPill">
+              <!-- Interactive press-and-hold pill dock preview -->
+              <div class="plus-dock-card" aria-label="Interactive press-and-hold bottom dock preview">
+                <div class="mono-eyebrow" style="margin-bottom:10px;">Phone Dock · Click or hold &amp; slide</div>
+                <div class="plus-dock-wrap" id="plusDockWrap">
+                  <div class="plus-scrub-pill hidden" id="plusScrubPill">
                     <span class="dot dot-accent"></span>
-                    <span class="doto" id="scurveScrubLabel">CHATS</span>
+                    <span class="doto" id="plusScrubLabel">CHATS</span>
                   </div>
-                  <svg class="scurve-dock-svg" id="scurveDockSvg" viewBox="0 0 400 76" preserveAspectRatio="none" aria-hidden="true">
-                    <path id="scurveDockBody" fill="var(--base-raised)" stroke="rgba(237,234,226,0.12)" stroke-width="1"></path>
-                    <path id="scurveDockSpine" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round"></path>
-                  </svg>
-                  <div class="scurve-dock-tabs" id="scurveDockTabs" role="tablist" aria-label="Dock preview tabs">
-                    <button type="button" class="scurve-dock-tab active" data-idx="0" data-label="Chats">
-                      <span class="scurve-tab-orb"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
-                      <span class="scurve-tab-lbl">Chats</span>
+                  <div class="plus-dock-tabs" role="tablist" aria-label="Dock preview tabs">
+                    <button type="button" class="plus-dock-tab active" data-idx="0" data-label="Chats">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                      <span class="plus-tab-lbl">Chats</span>
                     </button>
-                    <button type="button" class="scurve-dock-tab" data-idx="1" data-label="Calls">
-                      <span class="scurve-tab-orb"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span>
-                      <span class="scurve-tab-lbl">Calls</span>
+                    <button type="button" class="plus-dock-tab" data-idx="1" data-label="Calls">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                      <span class="plus-tab-lbl">Calls</span>
                     </button>
-                    <button type="button" class="scurve-dock-tab" data-idx="2" data-label="Friends">
-                      <span class="scurve-tab-orb"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
-                      <span class="scurve-tab-lbl">Friends</span>
+                    <button type="button" class="plus-dock-tab" data-idx="2" data-label="Friends">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                      <span class="plus-tab-lbl">Friends</span>
                     </button>
-                    <button type="button" class="scurve-dock-tab" data-idx="3" data-label="Profile">
-                      <span class="scurve-tab-orb"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
-                      <span class="scurve-tab-lbl">Profile</span>
+                    <button type="button" class="plus-dock-tab" data-idx="3" data-label="Profile">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                      <span class="plus-tab-lbl">Profile</span>
                     </button>
                   </div>
                 </div>
