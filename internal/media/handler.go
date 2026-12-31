@@ -1,12 +1,14 @@
 package media
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,32 +28,80 @@ type Handler struct {
 	pool           *pgxpool.Pool
 	driver         string
 	localDir       string
+	s3             *S3Store
 	publicBaseURL  string
 	signingKey     []byte
 	maxUploadBytes int64
 	limiter        *ratelimit.Limiter
+	log            *slog.Logger
 }
 
 func (h *Handler) SetLimiter(l *ratelimit.Limiter) {
 	h.limiter = l
 }
 
-// RemoveLocalBlob deletes a stored encrypted blob file safely if driver == "local".
-func (h *Handler) RemoveLocalBlob(objectKey string) {
-	if h.driver != "local" {
+func (h *Handler) SetLogger(l *slog.Logger) {
+	h.log = l
+}
+
+func (h *Handler) SetS3Store(store *S3Store) {
+	h.s3 = store
+}
+
+// RemoveBlob deletes a stored encrypted blob file from local disk or S3/R2.
+func (h *Handler) RemoveBlob(objectKey string) {
+	if err := validateObjectKey(objectKey); err != nil {
 		return
 	}
-	if err := validateObjectKey(objectKey); err != nil {
+	if h.driver == "s3" {
+		if h.s3 == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if err := h.s3.DeleteObject(ctx, objectKey); err != nil && h.log != nil {
+			h.log.Warn("s3_blob_delete_failed", "object_key", objectKey, "err", err)
+		}
+		return
+	}
+	if h.driver != "local" {
 		return
 	}
 	_ = os.Remove(filepath.Join(h.localDir, objectKey))
 }
 
+// VerifyAndConsumeS3Upload verifies a direct-to-S3/R2 upload via HEAD.
+// Returns (true, nil) if present with the expected size, (false, nil) if missing
+// or deleted due to size mismatch, or (false, err) on transient storage error.
+func (h *Handler) VerifyAndConsumeS3Upload(ctx context.Context, objectKey string, expectedSize int64) (bool, error) {
+	if h.s3 == nil {
+		return false, errors.New("s3 store not configured")
+	}
+	actualSize, err := h.s3.HeadObject(ctx, objectKey)
+	if err != nil {
+		if errors.Is(err, ErrObjectNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	if actualSize != expectedSize {
+		_ = h.s3.DeleteObject(ctx, objectKey)
+		return false, nil
+	}
+	return true, nil
+}
+
 func NewHandler(pool *pgxpool.Pool, driver, localDir, publicBaseURL string, signingKey []byte, maxUploadBytes int64) (*Handler, error) {
-	if driver == "local" {
+	driver = strings.ToLower(strings.TrimSpace(driver))
+	switch driver {
+	case "local":
 		if err := os.MkdirAll(localDir, 0o700); err != nil {
 			return nil, fmt.Errorf("create local blob dir: %w", err)
 		}
+	case "s3":
+		// Caller must attach an initialized *S3Store via SetS3Store.
+	default:
+		return nil, fmt.Errorf("unsupported STILL_STORAGE_DRIVER %q (expected \"local\" or \"s3\")", driver)
 	}
 	return &Handler{
 		pool:           pool,
@@ -124,9 +174,24 @@ func (h *Handler) CreateUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	exp := time.Now().Add(15 * time.Minute).Unix()
-	sig := h.signURL("PUT", objectKey, exp)
-	uploadURL := fmt.Sprintf("%s/v1/media/blob/%s?exp=%d&sig=%s", h.publicBaseURL, objectKey, exp, sig)
+	var uploadURL string
+	var exp int64
+	if h.driver == "s3" {
+		if h.s3 == nil {
+			httputil.WriteError(w, http.StatusServiceUnavailable, "storage_unavailable", "object storage not configured")
+			return
+		}
+		var sErr error
+		uploadURL, exp, sErr = h.s3.PresignPut(objectKey, 15*time.Minute)
+		if sErr != nil {
+			httputil.WriteError(w, http.StatusInternalServerError, "sign_error", "failed to sign upload URL")
+			return
+		}
+	} else {
+		exp = time.Now().Add(15 * time.Minute).Unix()
+		sig := h.signURL("PUT", objectKey, exp)
+		uploadURL = fmt.Sprintf("%s/v1/media/blob/%s?exp=%d&sig=%s", h.publicBaseURL, objectKey, exp, sig)
+	}
 	httputil.WriteJSON(w, http.StatusCreated, map[string]any{
 		"attachment_id": attachmentID,
 		"object_key":    objectKey,
@@ -140,6 +205,50 @@ func (h *Handler) GetDownloadURL(w http.ResponseWriter, r *http.Request) {
 	objectKey := chi.URLParam(r, "objectKey")
 	if err := validateObjectKey(objectKey); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, "bad_key", err.Error())
+		return
+	}
+	if h.driver == "s3" {
+		if h.s3 == nil {
+			httputil.WriteError(w, http.StatusServiceUnavailable, "storage_unavailable", "object storage not configured")
+			return
+		}
+		var expectedSize int64
+		var uploadedAt *time.Time
+		if err := h.pool.QueryRow(r.Context(), `
+			SELECT a.size_bytes, a.uploaded_at FROM attachments a
+			JOIN conversation_members cm ON cm.conversation_id = a.conversation_id
+			WHERE a.object_key = $1 AND cm.user_id = $2
+		`, objectKey, claims.Subject).Scan(&expectedSize, &uploadedAt); err != nil {
+			httputil.WriteError(w, http.StatusForbidden, "forbidden", "attachment unavailable")
+			return
+		}
+		if uploadedAt == nil {
+			ok, err := h.VerifyAndConsumeS3Upload(r.Context(), objectKey, expectedSize)
+			if err != nil {
+				if h.log != nil {
+					h.log.Warn("s3_head_verify_failed", "object_key", objectKey, "err", err)
+				}
+				httputil.WriteError(w, http.StatusBadGateway, "storage_unavailable", "storage temporarily unavailable")
+				return
+			}
+			if !ok {
+				httputil.WriteError(w, http.StatusNotFound, "not_uploaded", "attachment not yet uploaded")
+				return
+			}
+			_, _ = h.pool.Exec(r.Context(), `
+				UPDATE attachments SET uploaded_at = now()
+				WHERE object_key = $1 AND uploaded_at IS NULL
+			`, objectKey)
+		}
+		url, exp, err := h.s3.PresignGet(objectKey, 15*time.Minute)
+		if err != nil {
+			httputil.WriteError(w, http.StatusInternalServerError, "sign_error", "failed to sign download URL")
+			return
+		}
+		httputil.WriteJSON(w, http.StatusOK, map[string]any{
+			"download_url": url,
+			"expires_at":   exp,
+		})
 		return
 	}
 	var allowed bool

@@ -24,8 +24,13 @@ Low-latency Go backend for **Still** — distraction-free, Instagram-DM-inspired
 | `STILL_BLOB_SIGNING_KEY_B64` | Base64 of 32-byte HMAC-SHA256 key (`openssl rand -base64 32`) |
 | `STILL_TURN_SHARED_SECRET` | Shared secret matching Coturn `use-auth-secret` (`openssl rand -hex 24`) |
 | `STILL_TURN_URLS` | Comma-separated STUN/TURN URLs (default `stun:stun.l.google.com:19302`) |
-| `STILL_STORAGE_DRIVER` | `local` (default) or `s3` |
+| `STILL_STORAGE_DRIVER` | `local` (default) or `s3` (Cloudflare R2 / AWS S3 / B2 / MinIO) |
 | `STILL_LOCAL_BLOB_DIR` | Directory for encrypted blobs when `STILL_STORAGE_DRIVER=local` |
+| `STILL_S3_ENDPOINT` | Required for `s3`, e.g. `https://<account-id>.r2.cloudflarestorage.com` |
+| `STILL_S3_BUCKET` | Bucket name when `STILL_STORAGE_DRIVER=s3` |
+| `STILL_S3_REGION` | Region (`auto` for Cloudflare R2) |
+| `STILL_S3_ACCESS_KEY` | S3/R2 API access key ID |
+| `STILL_S3_SECRET_KEY` | S3/R2 API secret access key |
 
 *(For quick local testing only, set `STILL_DEV_MODE=true` to auto-generate ephemeral dev keys.)*
 

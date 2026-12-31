@@ -92,7 +92,7 @@ func NewRouter(d Dependencies) http.Handler {
 		usersH.SetRevoker(d.Hub)
 	}
 	if d.Media != nil {
-		usersH.SetBlobPurger(d.Media.RemoveLocalBlob)
+		usersH.SetBlobPurger(d.Media.RemoveBlob)
 	}
 
 	keysH := keys.NewHandler(d.Pool, d.Limiter)

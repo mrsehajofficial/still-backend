@@ -68,6 +68,23 @@ func main() {
 		log.Error("media_init_failed", "err", err)
 		os.Exit(1)
 	}
+	mediaH.SetLogger(log)
+	if cfg.StorageDriver == "s3" {
+		s3Store, sErr := media.NewS3Store(media.S3Config{
+			Endpoint:       cfg.S3Endpoint,
+			PublicEndpoint: cfg.S3PublicEndpoint,
+			Bucket:         cfg.S3Bucket,
+			Region:         cfg.S3Region,
+			AccessKey:      cfg.S3AccessKey,
+			SecretKey:      cfg.S3SecretKey,
+		})
+		if sErr != nil {
+			log.Error("s3_storage_init_failed", "err", sErr)
+			os.Exit(1)
+		}
+		mediaH.SetS3Store(s3Store)
+		log.Info("s3_storage_enabled", "bucket", cfg.S3Bucket, "region", cfg.S3Region)
+	}
 
 	var pushSender push.Sender
 	var fcmCreds []byte
@@ -107,6 +124,9 @@ func main() {
 		blobDir = cfg.LocalBlobDir
 	}
 	cleanupWorker := cleanup.NewWorker(pool, blobDir, time.Hour, log)
+	if cfg.StorageDriver == "s3" {
+		cleanupWorker.SetExternalUploadVerifier(mediaH.VerifyAndConsumeS3Upload)
+	}
 	cleanupWorker.Start(ctx)
 
 	mailSender := mailer.NewSMTPSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPass, cfg.SMTPFrom, log)
