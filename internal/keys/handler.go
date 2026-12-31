@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stillapp/still/backend/internal/auth"
 	"github.com/stillapp/still/backend/internal/httputil"
@@ -210,12 +212,46 @@ func (h *Handler) GetKeyStatus(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// FetchUserBundles returns active device key bundles for a related user and atomically consumes one OTPK per device.
+const maxDeviceIDFilter = 50
+
+func parseDeviceIDFilter(raw string) ([]string, string, string) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, "", ""
+	}
+	seen := make(map[string]struct{})
+	var ids []string
+	for _, part := range strings.Split(trimmed, ",") {
+		id := strings.TrimSpace(part)
+		if id == "" {
+			continue
+		}
+		if _, err := uuid.Parse(id); err != nil {
+			return nil, "bad_device_id", "invalid device id filter"
+		}
+		if _, ok := seen[id]; !ok {
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+			if len(ids) > maxDeviceIDFilter {
+				return nil, "too_many_device_ids", "at most 50 device_ids allowed"
+			}
+		}
+	}
+	return ids, "", ""
+}
+
+// FetchUserBundles returns active device key bundles for a related user and atomically consumes one OTPK per complete PQXDH device.
+// Supports optional ?device_ids=uuid1,uuid2 so callers only fetch/consume OTPKs for missing-session devices.
 func (h *Handler) FetchUserBundles(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.ClaimsFromContext(r.Context())
 	targetUserID := chi.URLParam(r, "userId")
 	if _, err := uuid.Parse(targetUserID); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, "bad_id", "invalid user id")
+		return
+	}
+	deviceIDFilter, errCode, errMsg := parseDeviceIDFilter(r.URL.Query().Get("device_ids"))
+	if errCode != "" {
+		httputil.WriteError(w, http.StatusBadRequest, errCode, errMsg)
 		return
 	}
 	if h.limiter != nil {
@@ -246,11 +282,20 @@ func (h *Handler) FetchUserBundles(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = tx.Rollback(r.Context()) }()
 
-	rows, err := tx.Query(r.Context(), `
-		SELECT id, registration_id, identity_key
-		FROM devices
-		WHERE user_id = $1 AND revoked_at IS NULL AND identity_key IS NOT NULL
-	`, targetUserID)
+	var rows pgx.Rows
+	if len(deviceIDFilter) > 0 {
+		rows, err = tx.Query(r.Context(), `
+			SELECT id, registration_id, identity_key
+			FROM devices
+			WHERE user_id = $1 AND revoked_at IS NULL AND identity_key IS NOT NULL AND id = ANY($2::uuid[])
+		`, targetUserID, deviceIDFilter)
+	} else {
+		rows, err = tx.Query(r.Context(), `
+			SELECT id, registration_id, identity_key
+			FROM devices
+			WHERE user_id = $1 AND revoked_at IS NULL AND identity_key IS NOT NULL
+		`, targetUserID)
+	}
 	if err != nil {
 		httputil.WriteError(w, http.StatusInternalServerError, "db_error", "failed to load devices")
 		return
@@ -300,19 +345,21 @@ func (h *Handler) FetchUserBundles(w http.ResponseWriter, r *http.Request) {
 				Signature: base64.StdEncoding.EncodeToString(kpkSig),
 			}
 		}
-		// Atomically pop one unconsumed OTPK without blocking concurrent senders.
-		var otpkRowID int64
-		var otpkID int
-		var otpkPub []byte
-		if err := tx.QueryRow(r.Context(), `
-			SELECT id, key_id, public_key FROM prekeys
-			WHERE device_id = $1 AND kind = $2 AND consumed_at IS NULL
-			ORDER BY id ASC LIMIT 1 FOR UPDATE SKIP LOCKED
-		`, d.id, kindOneTimePreKey).Scan(&otpkRowID, &otpkID, &otpkPub); err == nil {
-			_, _ = tx.Exec(r.Context(), `UPDATE prekeys SET consumed_at = now() WHERE id = $1`, otpkRowID)
-			b.OneTimePreKey = &otpkInput{
-				KeyID:     otpkID,
-				PublicKey: base64.StdEncoding.EncodeToString(otpkPub),
+		// Atomically pop one unconsumed OTPK only when the device has a complete PQXDH bundle.
+		if b.SignedPreKey != nil && b.KyberPreKey != nil {
+			var otpkRowID int64
+			var otpkID int
+			var otpkPub []byte
+			if err := tx.QueryRow(r.Context(), `
+				SELECT id, key_id, public_key FROM prekeys
+				WHERE device_id = $1 AND kind = $2 AND consumed_at IS NULL
+				ORDER BY id ASC LIMIT 1 FOR UPDATE SKIP LOCKED
+			`, d.id, kindOneTimePreKey).Scan(&otpkRowID, &otpkID, &otpkPub); err == nil {
+				_, _ = tx.Exec(r.Context(), `UPDATE prekeys SET consumed_at = now() WHERE id = $1`, otpkRowID)
+				b.OneTimePreKey = &otpkInput{
+					KeyID:     otpkID,
+					PublicKey: base64.StdEncoding.EncodeToString(otpkPub),
+				}
 			}
 		}
 		bundles = append(bundles, b)
